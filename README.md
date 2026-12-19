@@ -27,7 +27,7 @@
 
 | Capability | What it does |
 | :--- | :--- |
-| **Video downloads** | Quality picker, live progress, cancel-safe. YouTube is saved as the single video + audio file YouTube provides (up to 360p, GitHub edition); videos without one can't be downloaded |
+| **Video downloads** | Per-video quality picker, live progress, cancel-safe. YouTube video and audio streams are fetched and merged in-app at every quality the video offers, from 144p up to 4K60/HDR when available (GitHub edition) |
 | **Image downloads** | One tap from any image result, filenames cleaned automatically |
 | **Any-format scraping** | Extract a page as Markdown, HTML, rich text, plain text or raw source and save it to a file |
 | **9 search engines** | DuckDuckGo, Brave, Yahoo, Startpage, Mojeek, Wikipedia, Grokipedia (web), Bing (images/news), Anna's Archive (books) |
@@ -48,7 +48,7 @@
 | Scrape any page → Markdown / HTML / rich text / plain text / raw source | ✅ | ✅ |
 | Download images to your device | ✅ | ✅ |
 | Video downloads with quality picker | ✅ (non-YouTube sources) | ✅ |
-| **YouTube video downloads** | ❌ disabled to comply with Play policy | ✅ up to 360p |
+| **YouTube video downloads** | ❌ disabled to comply with Play policy | ✅ every quality the video offers |
 | Desktop builds (Windows / Linux) + in-app updates from GitHub | N/A (Android only) | ✅ |
 | **DDGS Premium**: ad-free + 500 AI credits/day | ❌ not sold (free with ads) | ✅ in-app checkout: card, bank transfer, USDC |
 
@@ -180,7 +180,7 @@ DDGS is a metasearch and content-extraction tool for public search engines and p
 ```bash
 uv sync --frozen     # install exactly what uv.lock pins (includes dev tools)
 uv run ruff check src tests
-uv run pytest -q     # 381 tests
+uv run pytest -q     # 394 tests
 uv run flet run      # desktop app
 ```
 
@@ -195,6 +195,7 @@ ever runs ahead of the app.
 | Search core | `ddgs` 9.16.1 across 9 providers |
 | HTTP | `primp` (Rust, HTTP/2 with browser emulation) |
 | Assistant | kani agent loop over the in-app Kiri router |
+| Media | primp downloads + mp4mux remux for YouTube streams |
 | Storage | on-device JSON (settings, history, conversations) |
 
 ---
@@ -203,4 +204,5 @@ ever runs ahead of the app.
 
 - **Search core:** the [`ddgs`](https://github.com/deedy5/ddgs) library (MIT) by deedy5
 - **HTTP client:** [`primp`](https://github.com/deedy5/primp) (Rust, HTTP/2)
+- **MP4 remux:** [`mp4mux`](https://pypi.org/project/mp4mux/) (pure Python, MIT)
 - **UI:** [Flet](https://flet.dev) (Flutter engine)

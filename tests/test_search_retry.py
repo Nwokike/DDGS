@@ -93,9 +93,13 @@ def test_few_results_retry_with_every_provider_and_merge_deduped():
     assert len(fake.calls) == 2, "a 1-result pass must trigger exactly one retry"
     from ddgs.engines import ENGINES
 
-    expected = ",".join(sorted(ENGINES["text"]))
+    expected = ",".join(p for p in sorted(ENGINES["text"]) if p != "brave")
+    assert fake.calls[0]["backend"] == expected, (
+        "auto skips Brave, whose ddgs 9.16.1 engine only returns relative "
+        "cloak links, so it cannot fill the page before other engines run"
+    )
     assert fake.calls[1]["backend"] == expected, (
-        "the retry re-issues the same call with every registry provider"
+        "the retry re-issues the same call with every usable registry provider"
     )
     urls = [r.url for r in progress.results]
     assert urls == ["https://a.example", "https://b.example"], (
@@ -124,6 +128,28 @@ def test_zero_results_raise_still_retries():
     assert len(fake.calls) == 2, "a raised 0-result pass must still retry once"
     assert [r.url for r in progress.results] == ["https://c.example"], (
         "the retry recovers results the first pass never returned"
+    )
+
+
+def test_relative_result_urls_are_dropped_and_retry_fills_from_real_urls():
+    """ddgs 9.16.1's Brave engine returns relative /go/v1 URL-cloak links;
+    they cannot be launched or extracted. Dropping them must count as a
+    short result set so the provider retry brings in real URLs."""
+    _fresh_state()
+    fake = _FakeDDGS(
+        [
+            [{"title": "Cloaked", "href": "/go/v1/AXAt5E9rYY3E", "body": "x"}],
+            [
+                {"title": "Cloaked", "href": "/go/v1/AXAt5E9rYY3E", "body": "x"},
+                {"title": "Real", "href": "https://kiri.ng/", "body": "y"},
+            ],
+        ]
+    )
+    progress = asyncio.run(_service(fake).search("text", "kiri labs", ui=False))
+
+    assert len(fake.calls) == 2, "an all-cloaked first pass must trigger the retry"
+    assert [r.url for r in progress.results] == ["https://kiri.ng/"], (
+        "only the absolute result URL reaches the results screen"
     )
 
 

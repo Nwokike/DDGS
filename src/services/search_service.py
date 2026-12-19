@@ -9,10 +9,12 @@ from typing import Any
 from core.state import SearchProgress, SearchResult, state
 from core.utils import (
     classify_error,
+    is_web_url,
     log_ddgs_call,
     log_error,
     log_performance,
     logger,
+    sanitize_url,
 )
 from services.net_clients import primp_kwargs
 
@@ -42,6 +44,22 @@ def _registry_providers(search_type: str) -> list[str]:
         return sorted(ENGINES.get(search_type, {}))
     except Exception:
         return []
+
+
+def _usable_providers(search_type: str) -> list[str]:
+    """Registry providers that return usable absolute URLs.
+
+    ddgs 9.16.1's Brave engine now returns relative /go/v1 URL-cloak
+    links. Those cannot be opened or extracted, and when Brave reaches
+    max_results ddgs stops before the other engines run - so default
+    searches and the provider retry skip Brave until the upstream engine
+    parses real destination URLs again. An explicit Brave choice from the
+    source picker is still honored.
+    """
+    providers = _registry_providers(search_type)
+    if search_type == "text":
+        return [provider for provider in providers if provider != "brave"]
+    return providers
 
 
 def _primp_client_kwargs(timeout: float) -> dict[str, Any]:
@@ -280,6 +298,7 @@ class SearchService:
             if state.timelimit:
                 params["timelimit"] = state.timelimit
 
+            explicit_backend = False
             if state.backend and state.backend != "auto":
                 # Only send engines this category actually ships: ddgs
                 # substitutes an invalid backend silently, so the user's
@@ -299,6 +318,14 @@ class SearchService:
                     valid = [b.strip() for b in state.backend.split(",") if b.strip()]
                 if valid:
                     params["backend"] = ",".join(valid)
+                    explicit_backend = True
+            else:
+                # Auto: skip engines that can only produce unusable URLs
+                # for this category (currently Brave's relative cloak
+                # links), so ddgs does not stop early on them.
+                providers = _usable_providers(search_type)
+                if providers:
+                    params["backend"] = ",".join(providers)
 
             if state.page and state.page > 1:
                 params["page"] = state.page
@@ -347,8 +374,10 @@ class SearchService:
             parsed = []
             if raw:
                 for i, r in enumerate(raw):
-                    parsed.append(self._parse_one(r, search_type, i))
+                    item = self._parse_one(r, search_type, i)
                     progress.loaded_results = i + 1
+                    if item.url:
+                        parsed.append(item)
                     if on_progress and (i % 5 == 0 or i == len(raw) - 1):
                         progress.results = parsed
                         try:
@@ -395,8 +424,8 @@ class SearchService:
             # the worst case is the one that matters: when every engine is
             # challenged, ddgs RAISES "No results found" (raw stays empty),
             # the user sees 0 results, and only a second pass can recover.
-            # Re-issue the SAME ddgs call once with every provider in the
-            # registry (no search logic of our own - a second chance for the
+            # Re-issue the SAME ddgs call once with every usable provider
+            # (no search logic of our own - a second chance for the
             # challenged engines), then merge deduped by URL. Skipped when
             # the user picked a specific source: their explicit choice
             # outranks the fallback. Exposed as a setting.
@@ -405,9 +434,9 @@ class SearchService:
                 not self._is_cancelled
                 and getattr(state, "search_retry_enabled", True)
                 and len(parsed) < retry_min
-                and not params.get("backend")
+                and not explicit_backend
             ):
-                providers = _registry_providers(search_type)
+                providers = _usable_providers(search_type)
                 if len(providers) > 1:
                     retry_params = dict(params)
                     retry_params["backend"] = ",".join(providers)
@@ -498,6 +527,12 @@ class SearchService:
         """
         from services.cache_service import cache_service
 
+        safe_url = sanitize_url(url or "")
+        if not safe_url or not is_web_url(safe_url):
+            logger.warning(f"[{LOG_TAG}] Refusing invalid extract URL: {url!r}")
+            return None, "Invalid URL. Paste a full web link."
+        url = safe_url
+
         if not force:
             try:
                 cached = await cache_service.get_page(url, fmt)
@@ -538,17 +573,36 @@ class SearchService:
             log_error(f"[{LOG_TAG}] extract({url})", e)
             return None, str(e)
 
+    @staticmethod
+    def _result_url(url: str) -> str:
+        """Keep only absolute http(s) result URLs.
+
+        ddgs's Brave engine returns relative ``/go/v1/...`` URL-cloak links
+        with no host; those cannot be launched or extracted and reach primp
+        as relative URLs if kept. Dropping them lets the provider retry fill
+        the page from the engines that return real URLs.
+        """
+        if not url:
+            return ""
+        safe = sanitize_url(str(url))
+        if not safe or not is_web_url(safe):
+            logger.warning(
+                f"[{LOG_TAG}] Dropping non-absolute result URL: {str(url)[:80]}"
+            )
+            return ""
+        return safe
+
     def _parse_one(self, raw: dict, search_type: str, index: int) -> SearchResult:
         """Parse a raw result dict into SearchResult."""
         try:
             if search_type == "images":
                 return SearchResult(
                     title=raw.get("title", ""),
-                    url=raw.get("url", ""),
+                    url=self._result_url(raw.get("url", "")),
                     snippet=raw.get("title", ""),
                     search_type=search_type,
                     thumbnail=raw.get("thumbnail", ""),
-                    image_url=raw.get("image", ""),
+                    image_url=self._result_url(raw.get("image", "")),
                     width=int(raw["width"]) if raw.get("width") else None,
                     height=int(raw["height"]) if raw.get("height") else None,
                     source=raw.get("source", ""),
@@ -558,7 +612,7 @@ class SearchService:
                 stats = raw.get("statistics") or {}
                 return SearchResult(
                     title=raw.get("title", ""),
-                    url=raw.get("content", ""),
+                    url=self._result_url(raw.get("content", "")),
                     snippet=raw.get("description", ""),
                     search_type=search_type,
                     duration=raw.get("duration", ""),
@@ -576,7 +630,7 @@ class SearchService:
             elif search_type == "news":
                 return SearchResult(
                     title=raw.get("title", ""),
-                    url=raw.get("url", ""),
+                    url=self._result_url(raw.get("url", "")),
                     snippet=raw.get("body", ""),
                     search_type=search_type,
                     date=raw.get("date", ""),
@@ -587,7 +641,7 @@ class SearchService:
             elif search_type == "books":
                 return SearchResult(
                     title=raw.get("title", ""),
-                    url=raw.get("url", ""),
+                    url=self._result_url(raw.get("url", "")),
                     snippet=raw.get("text", ""),
                     search_type=search_type,
                     raw_data=raw,
@@ -595,7 +649,7 @@ class SearchService:
             else:
                 return SearchResult(
                     title=raw.get("title", ""),
-                    url=raw.get("href", ""),
+                    url=self._result_url(raw.get("href", "")),
                     snippet=raw.get("body", ""),
                     search_type=search_type,
                     raw_data=raw,

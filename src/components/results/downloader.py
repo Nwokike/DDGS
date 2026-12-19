@@ -15,10 +15,16 @@ from services.media_downloader import (
     DownloadCancelled,
     NotMediaError,
     download_media,
+    download_video_stream,
     ext_from_url,
     sanitize_filename,
 )
-from services.youtube import is_youtube_url, resolve_youtube
+from services.youtube import (
+    VideoStream,
+    is_youtube_url,
+    list_youtube_streams,
+    resolve_youtube,
+)
 
 
 def _human_bytes(n: int) -> str:
@@ -214,6 +220,98 @@ def _feedback_actions(page: ft.Page, title: str, path: str | None, is_error: boo
     return actions
 
 
+async def _choose_stream(
+    page: ft.Page, streams: list[VideoStream]
+) -> VideoStream | None:
+    """Let the user pick from the qualities the video actually offers."""
+    if len(streams) == 1:
+        return streams[0]
+    choice = asyncio.get_running_loop().create_future()
+
+    def _finish(selected: VideoStream | None, *, pop: bool = True):
+        if not choice.done():
+            choice.set_result(selected)
+        if pop:
+            try:
+                page.pop_dialog()
+            except Exception:
+                pass
+
+    rows = []
+    for stream in streams:
+        label = stream.quality_label or f"{stream.height}p"
+        detail = (
+            f"{stream.ext.upper()} · "
+            + ("video + audio" if stream.audio_url else "video with audio")
+        )
+        rows.append(
+            ft.Container(
+                content=ft.Row(
+                    [
+                        ft.Icon(
+                            ft.Icons.HIGH_QUALITY_ROUNDED,
+                            size=tokens.ICON_SM,
+                            color=AppColors.PRIMARY,
+                        ),
+                        ft.Column(
+                            [
+                                ft.Text(
+                                    label,
+                                    size=tokens.FONT_SM,
+                                    weight=ft.FontWeight.W_600,
+                                    color=ft.Colors.ON_SURFACE,
+                                ),
+                                ft.Text(
+                                    detail,
+                                    size=tokens.FONT_XS,
+                                    color=ft.Colors.ON_SURFACE_VARIANT,
+                                ),
+                            ],
+                            spacing=0,
+                            expand=True,
+                        ),
+                    ],
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                ),
+                padding=ft.Padding(8, 6, 8, 6),
+                ink=True,
+                border_radius=tokens.RADIUS_SM,
+                on_click=lambda e, s=stream: _finish(s),
+            )
+        )
+
+    dlg = ft.AlertDialog(
+        modal=True,
+        title=ft.Text(
+            "Choose Video Quality",
+            size=tokens.FONT_MD,
+            font_family="Outfit",
+            weight=ft.FontWeight.BOLD,
+        ),
+        content=ft.Container(
+            content=ft.Column(
+                rows,
+                spacing=2,
+                tight=True,
+                scroll=ft.ScrollMode.AUTO,
+            ),
+            width=320,
+        ),
+        scrollable=True,
+        actions=[
+            ft.TextButton("Cancel", on_click=lambda e: _finish(None)),
+        ],
+        actions_alignment=ft.MainAxisAlignment.END,
+        on_dismiss=lambda e: _finish(None, pop=False),
+    )
+    page.show_dialog(dlg)
+    try:
+        page.update()
+    except Exception:
+        pass
+    return await choice
+
+
 async def _download_media(page: ft.Page, result: SearchResult, search_type: str):
     file_picker = getattr(page, "file_picker", None)
     if not file_picker:
@@ -228,9 +326,12 @@ async def _download_media(page: ft.Page, result: SearchResult, search_type: str)
     # confusing "not a media file" failure, because a YouTube watch page is
     # always HTML.
     yt_unresolved = False
-    # Why the resolver gave up, in its own words: "no single-file stream"
-    # and "YouTube refused the request" are different problems.
+    # Why the resolver gave up, in its own words: "no stream" and
+    # "YouTube refused the request" are different problems.
     yt_reason = ""
+    audio_url = ""
+    yt_quality = ""
+    yt_resolved = False
 
     if is_image:
         media_url = result.image_url or result.url
@@ -287,15 +388,18 @@ async def _download_media(page: ft.Page, result: SearchResult, search_type: str)
         ext = "mp4"
         if is_youtube_url(media_url):
             try:
-                stream = await resolve_youtube(
-                    media_url,
-                    preferred_quality=getattr(state, "video_quality", "best") or "best",
-                )
-                if stream:
+                streams = await list_youtube_streams(media_url)
+                if not streams:
+                    yt_unresolved = True
+                else:
+                    stream = await _choose_stream(page, streams)
+                    if stream is None:
+                        return
                     media_url = stream.url
                     ext = stream.ext
-                else:
-                    yt_unresolved = True
+                    audio_url = stream.audio_url
+                    yt_quality = stream.quality_label or ""
+                    yt_resolved = True
             except (
                 ValueError,
                 TypeError,
@@ -311,9 +415,7 @@ async def _download_media(page: ft.Page, result: SearchResult, search_type: str)
             _show_feedback(
                 page,
                 "Could not fetch this video",
-                f"{yt_reason or 'YouTube has no downloadable stream with audio for this video.'} "
-                "DDGS can only save a video YouTube provides as one video and audio file "
-                "(up to 360p); it cannot merge separate HD streams. "
+                f"{yt_reason or 'YouTube did not return a downloadable stream for this video.'} "
                 "Try another video, or open this one on YouTube.",
                 is_error=True,
             )
@@ -383,15 +485,29 @@ async def _download_media(page: ft.Page, result: SearchResult, search_type: str)
             last_update = now
             page.update()
 
+    refresh_stream = None
+    if is_video and yt_resolved:
+        async def _refresh_stream():
+            fresh = await resolve_youtube(
+                result.url, preferred_quality=yt_quality or "best"
+            )
+            if not fresh:
+                return None
+            return fresh.url, fresh.audio_url
+
+        refresh_stream = _refresh_stream
+
     try:
         if is_video:
-            _, path = await download_media(
+            _, path = await download_video_stream(
                 media_url,
+                audio_url,
                 path,
                 referer=result.url,
                 expect_media=True,
                 cancel_event=cancel_event,
                 on_progress=_on_progress,
+                refresh=refresh_stream,
             )
         else:
             # Images, audio and documents get the same content-type check

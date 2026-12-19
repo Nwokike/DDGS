@@ -245,3 +245,249 @@ def test_download_rename_keeps_original_when_move_fails(monkeypatch, tmp_path):
     assert written == 4
     assert final == str(tmp_path / "photo.jpg")
     assert (tmp_path / "photo.jpg").read_bytes() == b"stay"
+
+
+def test_download_video_stream_muxes_parts_and_cleans_temp_files(
+    monkeypatch, tmp_path
+):
+    from services import media_downloader as md
+
+    downloaded: list[str] = []
+
+    async def fake_dl(url, dest, **kwargs):
+        data = url.encode()
+        await asyncio.to_thread(Path(dest).write_bytes, data)
+        downloaded.append(url)
+        return len(data), dest
+
+    def fake_mux(inputs, output):
+        assert len(inputs) == 2
+        Path(output).write_bytes(
+            b"".join(Path(path).read_bytes() for path in inputs)
+        )
+
+    monkeypatch.setattr(md, "download_media", fake_dl)
+    monkeypatch.setattr(md.mp4mux, "mux", fake_mux)
+    dest = tmp_path / "clip.mp4"
+    written, final = asyncio.run(
+        md.download_video_stream("https://v/", "https://a/", str(dest))
+    )
+
+    assert downloaded == ["https://v/", "https://a/"]
+    assert written == len("https://v/") + len("https://a/")
+    assert final == str(dest)
+    assert dest.read_bytes() == b"https://v/https://a/"
+    assert [p.name for p in tmp_path.iterdir()] == ["clip.mp4"]
+
+
+def test_download_video_stream_cleans_parts_when_mux_fails(monkeypatch, tmp_path):
+    from services import media_downloader as md
+
+    async def fake_dl(url, dest, **kwargs):
+        await asyncio.to_thread(Path(dest).write_bytes, b"data")
+        return 4, dest
+
+    def fake_mux(inputs, output):
+        Path(output).write_bytes(b"partial")
+        raise ValueError("bad fragments")
+
+    monkeypatch.setattr(md, "download_media", fake_dl)
+    monkeypatch.setattr(md.mp4mux, "mux", fake_mux)
+    dest = tmp_path / "clip.mp4"
+    with pytest.raises(RuntimeError, match="could not merge video and audio"):
+        asyncio.run(md.download_video_stream("https://v/", "https://a/", str(dest)))
+    assert list(tmp_path.iterdir()) == [], "no temp parts or partial output left"
+
+
+def test_download_video_stream_keeps_a_preexisting_file_when_mux_fails(
+    monkeypatch, tmp_path
+):
+    from services import media_downloader as md
+
+    async def fake_dl(url, dest, **kwargs):
+        await asyncio.to_thread(Path(dest).write_bytes, b"data")
+        return 4, dest
+
+    def fake_mux(inputs, output):
+        raise ValueError("bad fragments")
+
+    monkeypatch.setattr(md, "download_media", fake_dl)
+    monkeypatch.setattr(md.mp4mux, "mux", fake_mux)
+    dest = tmp_path / "clip.mp4"
+    dest.write_bytes(b"KEEP")
+    with pytest.raises(RuntimeError, match="could not merge video and audio"):
+        asyncio.run(md.download_video_stream("https://v/", "https://a/", str(dest)))
+    assert dest.read_bytes() == b"KEEP"
+    assert [p.name for p in tmp_path.iterdir()] == ["clip.mp4"]
+
+
+class _RangeResponse:
+    def __init__(self, status_code: int, headers: dict, body: bytes = b"") -> None:
+        self.status_code = status_code
+        self.headers = headers
+        self._body = body
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            raise _FakeStatus(self.status_code)
+
+    async def aiter_bytes(self, size: int):
+        step = max(size, 1)
+        for i in range(0, len(self._body), step):
+            yield self._body[i : i + step]
+
+    async def aclose(self) -> None:
+        return None
+
+
+class _RangeClient:
+    def __init__(self, total: int, body: bytes, reject_first: bool = False) -> None:
+        self.total = total
+        self.body = body
+        self.reject_first = reject_first
+        self.ranges: list[tuple[int, int]] = []
+
+    async def get(self, _url, *, headers=None, stream=False, follow_redirects=True):
+        span = (headers or {})["Range"][6:]
+        start_text, end_text = span.split("-", 1)
+        start = int(start_text)
+        end = min(int(end_text), self.total - 1)
+        self.ranges.append((start, end))
+        if self.reject_first:
+            self.reject_first = False
+            return _RangeResponse(403, {"content-type": "text/html"}, b"")
+        body = self.body[start : end + 1]
+        return _RangeResponse(
+            206,
+            {
+                "content-type": "video/mp4",
+                "content-range": f"bytes {start}-{end}/{self.total}",
+            },
+            body,
+        )
+
+
+def test_ranged_chunk_download_uses_bounded_ranges_and_content_range(
+    monkeypatch, tmp_path
+):
+    from services import media_downloader as md
+
+    monkeypatch.setattr(md, "_YT_RANGE_CHUNK", 4)
+    body = b"0123456789"
+    client = _RangeClient(10, body)
+    progress: list[tuple[int, int | None]] = []
+    url = "https://rr1---sn.googlevideo.com/videoplayback?clen=10"
+    written, final = asyncio.run(
+        md._download_ranged_stream(
+            client,
+            url,
+            str(tmp_path / "clip.mp4"),
+            headers={},
+            expect_media=True,
+            chunk_size=3,
+            cancel_event=None,
+            on_progress=lambda w, t: progress.append((w, t)),
+        )
+    )
+    assert client.ranges == [(0, 3), (4, 7), (8, 9)]
+    assert written == len(body)
+    assert final == str(tmp_path / "clip.mp4")
+    assert (tmp_path / "clip.mp4").read_bytes() == body
+    assert progress[-1] == (10, 10)
+
+
+def test_ranged_chunk_download_retries_a_403_then_succeeds(monkeypatch, tmp_path):
+    from services import media_downloader as md
+
+    async def _no_sleep(_seconds):
+        return None
+
+    monkeypatch.setattr(md.asyncio, "sleep", _no_sleep)
+    client = _RangeClient(4, b"ABCD", reject_first=True)
+    dest = tmp_path / "clip.mp4"
+    written, final = asyncio.run(
+        md._download_ranged_stream(
+            client,
+            "https://rr1---sn.googlevideo.com/videoplayback?clen=4",
+            str(dest),
+            headers={},
+            expect_media=True,
+            chunk_size=4,
+            cancel_event=None,
+            on_progress=None,
+        )
+    )
+    assert client.ranges == [(0, 3), (0, 3)]
+    assert written == 4
+    assert final == str(dest)
+    assert dest.read_bytes() == b"ABCD"
+
+
+def test_download_video_stream_refreshes_urls_after_403(monkeypatch, tmp_path):
+    from services import media_downloader as md
+
+    calls: list[str] = []
+    refreshes = 0
+
+    async def fake_dl(url, dest, **kwargs):
+        calls.append(url)
+        if url == "https://v1":
+            raise RuntimeError("the server refused the download (HTTP 403)")
+        data = url.encode()
+        await asyncio.to_thread(Path(dest).write_bytes, data)
+        return len(data), dest
+
+    def fake_mux(inputs, output):
+        Path(output).write_bytes(b"".join(Path(path).read_bytes() for path in inputs))
+
+    async def refresh():
+        nonlocal refreshes
+        refreshes += 1
+        return "https://v2", "https://a2"
+
+    monkeypatch.setattr(md, "download_media", fake_dl)
+    monkeypatch.setattr(md.mp4mux, "mux", fake_mux)
+    dest = tmp_path / "clip.mp4"
+    written, final = asyncio.run(
+        md.download_video_stream(
+            "https://v1", "https://a1", str(dest), refresh=refresh
+        )
+    )
+    assert calls == ["https://v1", "https://v2", "https://a2"]
+    assert refreshes == 1
+    assert written == len("https://v2") + len("https://a2")
+    assert final == str(dest)
+    assert dest.read_bytes() == b"https://v2https://a2"
+    assert [p.name for p in tmp_path.iterdir()] == ["clip.mp4"]
+
+
+def test_download_video_stream_refreshes_progressive_url_after_403(
+    monkeypatch, tmp_path
+):
+    from services import media_downloader as md
+
+    calls: list[str] = []
+
+    async def fake_dl(url, dest, **kwargs):
+        calls.append(url)
+        if url == "https://v1":
+            raise RuntimeError("the server refused the download (HTTP 403)")
+        data = b"fresh"
+        await asyncio.to_thread(Path(dest).write_bytes, data)
+        return len(data), dest
+
+    async def refresh():
+        return "https://v2", ""
+
+    monkeypatch.setattr(md, "download_media", fake_dl)
+    dest = tmp_path / "clip.mp4"
+    written, final = asyncio.run(
+        md.download_video_stream(
+            "https://v1", "", str(dest), refresh=refresh
+        )
+    )
+    assert calls == ["https://v1", "https://v2"]
+    assert written == 5
+    assert final == str(dest)
+    assert dest.read_bytes() == b"fresh"
+    assert [p.name for p in tmp_path.iterdir()] == ["clip.mp4"]

@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 DIR_NAME = "DDGS"
 MAX_CRAWL_PAGES = 8
 FETCH_TIMEOUT = 25.0
-DL_TIMEOUT = 180.0
+DL_TIMEOUT = 600.0
 
 
 def default_save_dir() -> str:
@@ -155,31 +155,54 @@ async def scrape_site(
 
 async def download_media(url: str, quality: str = "best", svc=None) -> str:
     """Download a video (YouTube resolved) or image/direct media to Downloads/DDGS."""
-    from services.media_downloader import download_media as _dl
+    from services.media_downloader import download_video_stream as _dl
     from services.media_downloader import ext_from_url
     from services.youtube.format_parser import is_youtube_url
 
     ext = "bin"
+    audio_url = ""
+    refresh = None
+    source_url = url
     if is_youtube_url(url):
         from services.youtube.innertube_client import resolve_youtube
 
+        wanted = quality or "best"
         stream = await asyncio.wait_for(
-            resolve_youtube(url, preferred_quality=quality or "best"), FETCH_TIMEOUT * 2
+            resolve_youtube(source_url, preferred_quality=wanted), FETCH_TIMEOUT * 2
         )
         if not stream:
             raise RuntimeError("could not resolve the YouTube video")
         url = stream.url
+        audio_url = stream.audio_url
         ext = stream.ext or "mp4"
         # The quality lands in the file name (and in the tool's outcome
-        # line), so a 1080p request that honestly downgraded to a muxed
-        # 360p stream says so instead of hiding it.
+        # line) so the user sees what was actually downloaded.
         stem = f"youtube-{stream.quality_label or 'video'}-{int(time.time()) % 100000}"
+
+        async def _refresh_stream():
+            fresh = await asyncio.wait_for(
+                resolve_youtube(source_url, preferred_quality=wanted),
+                FETCH_TIMEOUT * 2,
+            )
+            if not fresh:
+                return None
+            return fresh.url, fresh.audio_url
+
+        refresh = _refresh_stream
     else:
         ext = ext_from_url(url, "mp4")
         stem = f"media-{int(time.time()) % 100000}"
     dest = unique_path(default_save_dir(), f"{stem}.{ext}")
     written, dest = await asyncio.wait_for(
-        _dl(url, dest, referer=None, expect_media=False), DL_TIMEOUT
+        _dl(
+            url,
+            audio_url,
+            dest,
+            referer=None,
+            expect_media=False,
+            refresh=refresh,
+        ),
+        DL_TIMEOUT,
     )
     if written <= 0:
         raise RuntimeError("download produced no data")

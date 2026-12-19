@@ -234,14 +234,6 @@ MAX_RESULTS_PRESETS = [
     {"key": 100, "label": "100"},
 ]
 
-VIDEO_QUALITY_OPTIONS = [
-    {"key": "best", "label": "Best available"},
-    {"key": "1080p", "label": "1080p"},
-    {"key": "720p", "label": "720p"},
-    {"key": "480p", "label": "480p"},
-    {"key": "360p", "label": "360p"},
-]
-
 # Contact and repository (KTV Player keeps the same address).
 CONTACT_EMAIL = "hello@kiri.ng"
 GITHUB_REPO_URL = "https://github.com/Nwokike/DDGS"

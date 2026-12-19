@@ -82,6 +82,8 @@ _router_failed_until = 0.0
 _catalog: list[dict] = []  # snapshot of models ACTIVE at fetch/attach time
 _catalog_fetched_at: float = 0.0  # 0 until the first successful /v1/models
 _probe_miss_until = 0.0  # monotonic deadline of the last full-miss scan
+_router_ensure_lock: asyncio.Lock | None = None
+_router_ensure_loop: asyncio.AbstractEventLoop | None = None
 
 
 def _hint(entry: dict) -> str:
@@ -362,6 +364,16 @@ async def probe_router() -> tuple[str, int | None]:
     return ("stopped", port)
 
 
+def _router_ensure_guard() -> asyncio.Lock:
+    """One lock per running event loop: concurrent callers embed once."""
+    global _router_ensure_lock, _router_ensure_loop
+    loop = asyncio.get_running_loop()
+    if _router_ensure_lock is None or _router_ensure_loop is not loop:
+        _router_ensure_lock = asyncio.Lock()
+        _router_ensure_loop = loop
+    return _router_ensure_lock
+
+
 async def ensure_router(*, verify: bool = False) -> int | None:
     """Attach to a running Kiri router, or embed one. Returns its port.
 
@@ -370,7 +382,16 @@ async def ensure_router(*, verify: bool = False) -> int | None:
     picker's "Start router" action look like it did nothing. The picker
     calls it with verify=True; the normal request path does not, because
     paying a 2s probe on every turn is not worth it.
+
+    Serialized per event loop: startup catalog refresh, the watchdog and a
+    turn can call this at once; without the lock both pass the probe before
+    either embeds and a second listener lands on the next port.
     """
+    async with _router_ensure_guard():
+        return await _ensure_router(verify=verify)
+
+
+async def _ensure_router(verify: bool) -> int | None:
     global _router_server, _router_port, _probe_miss_until
     with _router_lock:
         if _router_port is not None:

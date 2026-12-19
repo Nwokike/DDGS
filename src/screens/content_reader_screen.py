@@ -13,7 +13,7 @@ from core import theme, tokens
 from core.state import state
 from core.styles import build_banner_ad
 from core.theme import AppColors
-from core.utils import FetchNav, resolve_url, set_extract_format
+from core.utils import FetchNav, is_web_url, resolve_url, set_extract_format
 from core.snack import show_snack
 from components.results.content_fetcher import build_format_chip_bar
 
@@ -64,6 +64,12 @@ def build_content_reader(
 
     async def _fetch(target_url: str, force: bool = False, *, same_page: bool = False):
         nonlocal _current_url, _current_content, _current_title, _is_loading, _error
+        if not is_web_url(target_url):
+            _is_loading = False
+            _error = "Invalid URL. Paste a full web link."
+            _current_content = None
+            _update_ui()
+            return
         _prev_url = _current_url
         _is_loading = True
         _error = None

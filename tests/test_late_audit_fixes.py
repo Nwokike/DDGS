@@ -327,7 +327,7 @@ def test_unresolved_youtube_does_not_download_a_watch_page():
     assert "yt_unresolved" in source
     assert "Could not fetch this video" in source
     # the fallback must return before the save dialog
-    after = source.split("yt_unresolved = True", 1)[1]
+    after = source.split("if yt_unresolved:", 1)[1]
     assert "return" in after.split("else:", 1)[0]
 
 
@@ -578,7 +578,7 @@ def test_play_channel_blocks_youtube_in_the_video_downloader(monkeypatch):
     calls: list = []
     monkeypatch.setattr(downloader, "CHANNEL", "play")
     monkeypatch.setattr(
-        downloader, "resolve_youtube", lambda *a, **k: calls.append(a)
+        downloader, "list_youtube_streams", lambda *a, **k: calls.append(a)
     )
     # flet 1.1.x binds OpenUrl to the live session; the dialog body here is
     # built outside one, so the action is stubbed for the assertion.
@@ -615,14 +615,14 @@ def test_direct_channel_still_resolves_youtube(monkeypatch):
 
     resolved: list = []
 
-    def _fake_resolve(url, preferred_quality="best"):
+    async def _fake_list(url):
         resolved.append(url)
-        return None  # unresolved -> the honest "could not fetch" dialog
+        return []  # unresolved -> the honest "could not fetch" dialog
 
     import flet as ft
 
     monkeypatch.setattr(downloader, "CHANNEL", "direct")
-    monkeypatch.setattr(downloader, "resolve_youtube", _fake_resolve)
+    monkeypatch.setattr(downloader, "list_youtube_streams", _fake_list)
     monkeypatch.setattr(ft, "OpenUrl", lambda url: ("open-url", url))
 
     class _DirectPage:
@@ -669,3 +669,79 @@ def test_workflow_stamps_the_play_channel_and_dropped_the_branch_assertion():
     assert "Assert playstore divergence" not in workflow, (
         "the branch is deleted; its divergence assertion goes with it"
     )
+
+
+def test_quality_chooser_lists_actual_streams_and_returns_the_choice():
+    from components.results import downloader
+    from services.youtube import VideoStream
+
+    streams = [
+        VideoStream(
+            url="https://v/2160",
+            mime_type='video/mp4; codecs="av01"',
+            ext="mp4",
+            quality_label="2160p60 HDR",
+            itag=701,
+            height=2160,
+            audio_url="https://a/140",
+        ),
+        VideoStream(
+            url="https://v/1080",
+            mime_type='video/mp4; codecs="avc1"',
+            ext="mp4",
+            quality_label="1080p60",
+            itag=299,
+            height=1080,
+            audio_url="https://a/140",
+        ),
+    ]
+
+    class _ChoicePage:
+        def __init__(self):
+            self.dialogs = []
+            self.popped = 0
+
+        def show_dialog(self, dlg):
+            self.dialogs.append(dlg)
+
+        def pop_dialog(self):
+            self.popped += 1
+
+        def update(self):
+            pass
+
+    async def choose(page, options):
+        task = asyncio.create_task(downloader._choose_stream(page, options))
+        await asyncio.sleep(0)
+        return task
+
+    # One option needs no dialog and returns immediately.
+    page = _ChoicePage()
+    only = asyncio.run(downloader._choose_stream(page, streams[:1]))
+    assert only is streams[0]
+    assert page.dialogs == []
+
+    # Several options show each real label and resolve the tapped one.
+    async def pick():
+        page = _ChoicePage()
+        task = await choose(page, streams)
+        dlg = page.dialogs[-1]
+        rows = dlg.content.content.controls
+        assert len(rows) == 2, "one row per quality the video offers"
+        labels = []
+        for row in rows:
+            labels.append(row.content.controls[1].controls[0].value)
+        assert labels == ["2160p60 HDR", "1080p60"], labels
+        rows[1].on_click(None)
+        return await task
+
+    assert asyncio.run(pick()) is streams[1]
+
+    # Cancel closes the dialog and returns None.
+    async def cancel():
+        page = _ChoicePage()
+        task = await choose(page, streams)
+        page.dialogs[-1].actions[0].on_click(None)
+        return await task
+
+    assert asyncio.run(cancel()) is None

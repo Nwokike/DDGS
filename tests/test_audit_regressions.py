@@ -837,9 +837,9 @@ def test_stale_backend_is_corrected_in_state_and_at_the_send_site():
 # ── the Allow button: YouTube resolution must hand back a real stream ────
 def test_pick_format_never_returns_a_dead_or_silent_stream():
     """The AI's Allow button failed because the picker returned an ANDROID
-    adaptive format with neither url nor cipher. Adaptive streams are also
-    video-only (the app has no muxer), so only muxed formats qualify, and
-    a too-high ask downgrades to something playable instead of failing."""
+    adaptive format with neither url nor cipher. ``_pick_format`` only
+    returns muxed formats and a too-high ask downgrades to something
+    playable; ``_pick_adaptive`` handles the split-stream fallback."""
     from services.youtube.format_parser import _pick_format
 
     muxed_360 = {
@@ -883,8 +883,8 @@ def test_pick_format_never_returns_a_dead_or_silent_stream():
     # A muxed entry with no url and no cipher is dead weight: never return it.
     assert _pick_format({"streamingData": {"formats": [dead_muxed]}}, "best") is None
 
-    # Adaptive-only response: nothing with audio exists - fail rather than
-    # save a silent file.
+    # Adaptive-only response has no muxed path; _pick_adaptive supplies the
+    # video + audio pair that mp4mux joins instead.
     assert (
         _pick_format(
             {"streamingData": {"formats": [], "adaptiveFormats": [dead_1080]}},
@@ -892,6 +892,155 @@ def test_pick_format_never_returns_a_dead_or_silent_stream():
         )
         is None
     )
+
+
+def test_pick_adaptive_pairs_h264_video_and_aac_audio_for_remux():
+    from services.youtube.format_parser import _pick_adaptive
+
+    def video(itag, height, label):
+        return {
+            "itag": itag,
+            "mimeType": 'video/mp4; codecs="avc1.640028"',
+            "height": height,
+            "qualityLabel": label,
+            "url": f"https://v.example/{itag}",
+        }
+
+    def audio(itag, quality, bitrate):
+        return {
+            "itag": itag,
+            "mimeType": 'audio/mp4; codecs="mp4a.40.2"',
+            "audioQuality": quality,
+            "bitrate": bitrate,
+            "url": f"https://a.example/{itag}",
+        }
+
+    player = {
+        "streamingData": {
+            "formats": [],
+            "adaptiveFormats": [
+                video(137, 1036, "1080p"),
+                video(136, 690, "720p"),
+                video(134, 346, "360p"),
+                audio(139, "AUDIO_QUALITY_LOW", 48000),
+                audio(140, "AUDIO_QUALITY_MEDIUM", 128000),
+            ],
+        }
+    }
+    picked = _pick_adaptive(player, "720p")
+    assert picked, "a video + audio pair must resolve"
+    video_fmt, audio_fmt = picked
+    assert video_fmt["itag"] == 136
+    assert audio_fmt["itag"] == 140, "prefer the medium AAC track"
+    assert _pick_adaptive(player, "best")[0]["itag"] == 137
+    assert _pick_adaptive(player, "1080p")[0]["itag"] == 137
+
+    no_audio = {"streamingData": {"adaptiveFormats": [video(137, 1036, "1080p")]}}
+    assert _pick_adaptive(no_audio, "best") is None
+
+
+def test_adaptive_options_cover_every_quality_and_prefer_stereo_aac():
+    """The picker exposes every quality the video offers - not a fixed
+    1080p/720p/480p/360p list - and pairs each with a stereo AAC-LC track
+    instead of a 6-channel surround one when both exist."""
+    from services.youtube.format_parser import (
+        VideoStream,
+        _format_options,
+        _pick_adaptive,
+        select_stream,
+    )
+
+    def video(itag, height, label, fps=30, mime='video/mp4; codecs="avc1.640028"'):
+        return {
+            "itag": itag,
+            "mimeType": mime,
+            "height": height,
+            "qualityLabel": label,
+            "fps": fps,
+            "url": f"https://v.example/{itag}",
+        }
+
+    def audio(itag, mime, quality, bitrate, channels):
+        return {
+            "itag": itag,
+            "mimeType": mime,
+            "audioQuality": quality,
+            "bitrate": bitrate,
+            "audioChannels": channels,
+            "url": f"https://a.example/{itag}",
+        }
+
+    player = {
+        "streamingData": {
+            "formats": [],
+            "adaptiveFormats": [
+                video(401, 2160, "2160p", mime='video/mp4; codecs="av01.0.12M.08"'),
+                video(400, 1440, "1440p", mime='video/mp4; codecs="av01.0.12M.08"'),
+                video(299, 1080, "1080p60", fps=60),
+                video(137, 1080, "1080p"),
+                video(136, 720, "720p"),
+                video(135, 480, "480p"),
+                video(134, 360, "360p"),
+                audio(258, 'audio/mp4; codecs="mp4a.40.2"', "AUDIO_QUALITY_HIGH", 389665, 6),
+                audio(140, 'audio/mp4; codecs="mp4a.40.2"', "AUDIO_QUALITY_MEDIUM", 130992, 2),
+                audio(251, 'audio/webm; codecs="opus"', "AUDIO_QUALITY_MEDIUM", 144306, 2),
+            ],
+        }
+    }
+
+    options = _format_options(player)
+    assert [v["quality_label"] for v, _ in options] == [
+        "2160p",
+        "1440p",
+        "1080p60",
+        "1080p",
+        "720p",
+        "480p",
+        "360p",
+    ], "every distinct quality label is offered, best first"
+    assert all(audio_fmt["itag"] == 140 for _, audio_fmt in options), (
+        "stereo AAC-LC wins over the 6-channel surround track"
+    )
+    assert _pick_adaptive(player, "1440p")[0]["itag"] == 400
+    assert _pick_adaptive(player, "1080p60")[0]["itag"] == 299
+    assert _pick_adaptive(player, "1080p")[0]["itag"] == 137
+    assert _pick_adaptive(player, "best")[0]["itag"] == 401
+
+    streams = [
+        VideoStream(
+            url="https://v/2160",
+            mime_type="video/mp4",
+            ext="mp4",
+            quality_label="2160p60 HDR",
+            itag=701,
+            height=2160,
+            audio_url="https://a/140",
+        ),
+        VideoStream(
+            url="https://v/1080",
+            mime_type="video/mp4",
+            ext="mp4",
+            quality_label="1080p60",
+            itag=299,
+            height=1080,
+            audio_url="https://a/140",
+        ),
+        VideoStream(
+            url="https://v/720",
+            mime_type="video/mp4",
+            ext="mp4",
+            quality_label="720p60",
+            itag=298,
+            height=720,
+            audio_url="https://a/140",
+        ),
+    ]
+    assert select_stream(streams, "best") is streams[0]
+    assert select_stream(streams, "1080p") is streams[1]
+    assert select_stream(streams, "1080p60") is streams[1]
+    assert select_stream(streams, "2160p") is streams[0]
+    assert select_stream(streams, "480p") is streams[2], "nearest above the ask"
+    assert select_stream([], "best") is None
 
 
 def test_null_view_count_does_not_destroy_the_row():

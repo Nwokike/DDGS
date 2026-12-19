@@ -18,6 +18,7 @@ from core.state import AiOverview, SearchProgress, state
 from core.theme import AppTheme
 from core.utils import (
     ERR_NO_INTERNET,
+    is_web_url,
     log_error,
     log_performance,
     log_search_event,
@@ -512,6 +513,8 @@ class AppController:
         """
         from screens.content_reader_screen import build_content_reader
 
+        if content is None and not is_web_url(url):
+            return
         reader_view = build_content_reader(self.page, url, content, title)
         self.page.views.append(reader_view)
         self.page.update()
@@ -924,7 +927,7 @@ class AppController:
     async def run_extract(self, url: str):
         """Extract content from a URL and display results."""
         sanitized = sanitize_url(url)
-        if not sanitized:
+        if not sanitized or not is_web_url(sanitized):
             await self.show_snack(
                 "Invalid URL. Paste a full web link.",
                 "error",

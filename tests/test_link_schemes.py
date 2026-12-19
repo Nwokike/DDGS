@@ -108,3 +108,19 @@ def test_launcher_never_opens_foreign_schemes(monkeypatch):
     asyncio.run(launch_url("https://kiri.ng"))
     asyncio.run(launch_url("mailto:hi@kiri.ng"))
     assert opened == ["https://kiri.ng", "mailto:hi@kiri.ng"], opened
+
+
+def test_extract_url_refuses_relative_and_non_web_urls():
+    """Brave's relative /go/v1 cloak link must never reach primp, which
+    raises BuilderError for a URL with no base."""
+    from services.search_service import SearchService
+
+    svc = SearchService.__new__(SearchService)
+    built: list[bool] = []
+    svc._build_client = lambda: built.append(True)
+
+    for bad in ("/go/v1/AXAt5E9rYY3E", "ftp://example.com/x", "javascript:alert(1)", ""):
+        result, err = asyncio.run(svc.extract_url(bad, "text_plain"))
+        assert result is None
+        assert "Invalid URL" in (err or ""), (bad, result, err)
+    assert built == [], "invalid URLs are rejected before building the client"

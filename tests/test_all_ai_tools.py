@@ -184,11 +184,20 @@ def test_download_media_flows_quality(monkeypatch):
     monkeypatch.setattr(chat_agent.agent_files, "download_media", fake_dl)
     out, _ = asyncio.run(
         chat_agent._dispatch(
-            "download_media", {"url": "https://v.example/x", "quality": "720p"}
+            "download_media",
+            {"url": "https://v.example/x", "quality": "2160p60 HDR"},
         )
     )
-    assert seen == {"url": "https://v.example/x", "quality": "720p"}
+    assert seen == {"url": "https://v.example/x", "quality": "2160p60 HDR"}
     assert out["saved_to"] == "/dl/DDGS/clip.mp4"
+    tools = {t["function"]["name"]: t for t in chat_agent.build_tools()}
+    quality_schema = tools["download_media"]["function"]["parameters"]["properties"][
+        "quality"
+    ]
+    assert "enum" not in quality_schema, (
+        "quality is a free label so the agent can ask for any quality the "
+        "video actually offers"
+    )
 
 
 def test_scrape_site_flows_max_pages_and_format(monkeypatch):

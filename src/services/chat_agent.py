@@ -171,7 +171,8 @@ def build_tools() -> list[dict]:
                 "url": {"type": "string"},
                 "quality": {
                     "type": "string",
-                    "enum": ["best", "1080p", "720p", "480p", "360p"],
+                    "description": "Optional: best (default) or a quality "
+                    "label the video offers, such as 2160p, 1080p60 or 720p.",
                 },
             },
             ["url"],

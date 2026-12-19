@@ -167,3 +167,74 @@ def test_probe_miss_is_cached(monkeypatch):
             ai_service._probe_miss_until = 0.0
 
     asyncio.run(go())
+
+
+def test_concurrent_ensure_router_embeds_only_once(monkeypatch):
+    """Startup catalog refresh and a turn can call ensure_router together.
+    Without single-flight both pass the probe and embed on 8082 and 8083."""
+    from services import ai_service
+
+    class FakeServer:
+        def __init__(self):
+            self.access_log = True
+
+        def serve_forever(self):
+            return None
+
+        def shutdown(self):
+            return None
+
+        def server_close(self):
+            return None
+
+    class FakeEngine:
+        def __init__(self):
+            self.acquires = 0
+
+        def acquire_server(self, base, span):
+            self.acquires += 1
+            return FakeServer(), base
+
+    class FakeThread:
+        def __init__(self, target=None, daemon=None, **kwargs):
+            self.target = target
+
+        def start(self):
+            return None
+
+    engine = FakeEngine()
+
+    async def fake_probe():
+        await asyncio.sleep(0)
+        return None
+
+    async def fake_load_engine():
+        await asyncio.sleep(0)
+        return engine, "test"
+
+    monkeypatch.setattr(ai_service, "load_engine", fake_load_engine)
+    monkeypatch.setattr(ai_service, "_probe_existing_router", fake_probe)
+    monkeypatch.setattr(ai_service.threading, "Thread", FakeThread)
+    old = (
+        ai_service._router_server,
+        ai_service._router_port,
+        ai_service._probe_miss_until,
+    )
+    ai_service._router_server = None
+    ai_service._router_port = None
+    ai_service._probe_miss_until = 0.0
+    try:
+
+        async def go():
+            return await asyncio.gather(
+                *(ai_service.ensure_router() for _ in range(4))
+            )
+
+        ports = asyncio.run(go())
+    finally:
+        ai_service.stop_router()
+        ai_service._router_server, ai_service._router_port = old[:2]
+        ai_service._probe_miss_until = old[2]
+
+    assert ports == [ai_service.ROUTER_BASE_PORT] * 4
+    assert engine.acquires == 1, "only one embedded listener can exist"

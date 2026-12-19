@@ -29,6 +29,9 @@ dependencies = [
     # Imported by src/services/media_downloader.py and youtube/innertube_client.py.
     # Floor matches ddgs' own requirement so the two cannot diverge.
     "primp>=1.3.1",
+    # Imported by src/services/media_downloader.py to join YouTube's separate
+    # video and audio fMP4 streams. Pure Python, ~23 KB, zero dependencies.
+    "mp4mux>=0.1.0",
     # The chat engine (Phase 6): kani is the agent loop, wrapped not
     # rebuilt. The [openai] extra is the adapter that speaks the OpenAI
     # wire our router uses (and any user-added provider later); skipping

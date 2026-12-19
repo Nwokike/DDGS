@@ -7,7 +7,6 @@ import flet as ft
 from core.constants import (
     BACKEND_OPTIONS_TEXT,
     EXTRACT_FORMATS,
-    VIDEO_QUALITY_OPTIONS,
 )
 from core.state import state
 from core.theme import AppColors, AppStyles
@@ -80,23 +79,15 @@ def build_downloads_section(page: ft.Page, set_fn: Callable) -> ft.Container:
         ft.Column(
             [
                 ft.Text(
-                    "Video Quality",
+                    "Video Downloads",
                     size=FONT_MD,
                     weight=ft.FontWeight.W_600,
                     font_family="Outfit",
                 ),
-                pill_dropdown(
-                    "Quality",
-                    ft.Icons.HIGH_QUALITY_ROUNDED,
-                    [(q["key"], q["label"]) for q in VIDEO_QUALITY_OPTIONS],
-                    state.video_quality,
-                    lambda key: page.run_task(set_fn, "video_quality", key),
-                    tooltip="Preferred video quality",
-                ),
                 ft.Text(
-                    "Preferred quality when downloading videos. YouTube only "
-                    "provides combined video and audio up to 360p, so higher "
-                    "settings resolve to 360p; other sources are fetched as-is."
+                    "When you download a video, DDGS lists every quality the "
+                    "video offers and lets you choose. Other sources are "
+                    "fetched as-is."
                     + (
                         " (YouTube downloads are disabled in this Play Store "
                         "edition. See About.)"
