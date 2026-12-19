@@ -13,6 +13,8 @@ CHANGELOG: dict[str, str] = {
         "- Video downloads are clearer and safer: the app explains YouTube's "
         "single-file (up to 360p) limit honestly, and downloaded images keep the "
         "correct file extension even when a host serves WebP from a .jpg URL\n"
+        "- Fixed a crash when tapping Assistant overview and source links under "
+        "Flet 1.1.4, with a guard test so task handlers stay async\n"
         "- Ask Assistant now uses a clearer AI sparkle icon"
     ),
     "2.2.1": (

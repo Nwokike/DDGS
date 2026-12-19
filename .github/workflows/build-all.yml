@@ -187,6 +187,48 @@ jobs:
             --build "${{ env.BUILD_NUMBER }}" \
             --output release_notes.md
           cat release_notes.md
+      - name: Remove stale releases for this tag
+        # A cancelled run or a retag can leave a draft/duplicate release on the
+        # same tag; softprops/action-gh-release then fails to finalize with
+        # "already_exists". Delete every release for the tag first so the
+        # placeholder step always starts clean.
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ steps.tag_info.outputs.TAG_NAME }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          token = os.environ["GH_TOKEN"]
+          target = os.environ["TARGET_TAG"]
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "ddgs-release-cleanup",
+          }
+          page = 1
+          while True:
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/releases?per_page=100&page={page}",
+                  headers=headers,
+              )
+              releases = json.load(urllib.request.urlopen(req))
+              if not releases:
+                  break
+              for rel in releases:
+                  if rel.get("tag_name") != target:
+                      continue
+                  print(f"deleting release {rel['id']} for {target} (draft={rel.get('draft')})")
+                  delete = urllib.request.Request(
+                      f"https://api.github.com/repos/{repo}/releases/{rel['id']}",
+                      method="DELETE",
+                      headers=headers,
+                  )
+                  urllib.request.urlopen(delete).read()
+              page += 1
+          PY
       - name: Create GitHub Release Placeholder
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2

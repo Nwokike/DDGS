@@ -216,3 +216,180 @@ def test_notice_and_banner_carry_no_bool_on_number_props():
     _assert_no_bool_on_number(
         build_banner_ad(MobilePage(), unit_id="ca-app-pub-test/banner")
     )
+
+
+def test_page_run_task_rejects_a_sync_handler():
+    """flet 1.1.4 checks the handler with inspect.iscoroutinefunction and
+    raises TypeError before scheduling anything."""
+
+    def _sync():
+        return None
+
+    try:
+        ft.Page.run_task(object(), _sync)
+    except TypeError as exc:
+        assert "coroutine function" in str(exc)
+    else:
+        raise AssertionError("Page.run_task accepted a sync handler")
+
+
+def _module_file(module: str) -> Path | None:
+    base = SRC.joinpath(*module.split("."))
+    for candidate in (base.with_suffix(".py"), base / "__init__.py"):
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def test_every_run_task_handler_is_a_coroutine_function():
+    """The sync-closure trap: a `def _go(): ...; page.run_task(_go)` raises
+    TypeError only when the user clicks (the 2.2.2 AI overview and Assistant
+    source links did exactly this). Resolve every run_task handler against
+    its definition and require an async function."""
+    import ast
+    import inspect
+
+    trees = {
+        path: ast.parse(path.read_text(encoding="utf-8"))
+        for path in sorted(SRC.rglob("*.py"))
+    }
+    all_defs: dict[str, list[bool]] = {}
+    for tree in trees.values():
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                all_defs.setdefault(node.name, []).append(
+                    isinstance(node, ast.AsyncFunctionDef)
+                )
+
+    # Callbacks passed as parameters; their callers (settings_screen /
+    # model_picker) pass controller.save_async or async closures.
+    known_async_params = {
+        "set_fn",
+        "save_fn",
+        "change_theme_fn",
+        "set_rebuild_fn",
+        "action",
+        "runner",
+    }
+    # Aliases / API members whose origin is not a same-named src def.
+    aliases = {"save_async": "save_setting"}
+    external = {"medium_impact": ft.HapticFeedback.medium_impact}
+
+    offenders: list[str] = []
+    for path, tree in trees.items():
+        parents = {}
+        for node in ast.walk(tree):
+            for child in ast.iter_child_nodes(node):
+                parents[child] = node
+
+        imports: dict[str, tuple[Path, str]] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module:
+                target = _module_file(node.module)
+                if target is not None:
+                    for alias in node.names:
+                        imports[alias.asname or alias.name] = (target, alias.name)
+
+        def defs_in_file(target: Path, name: str) -> list[bool]:
+            t = trees.get(target)
+            if t is None:
+                return []
+            out = []
+            for n in t.body:
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    if n.name == name:
+                        out.append(isinstance(n, ast.AsyncFunctionDef))
+            return out
+
+        def enclosing(node, kind, _parents=parents):
+            cur = node
+            while cur in _parents:
+                cur = _parents[cur]
+                if isinstance(cur, kind):
+                    yield cur
+
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            if not (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr == "run_task"
+            ):
+                continue
+            if not node.args:
+                continue
+            arg = node.args[0]
+            where = f"{path.relative_to(SRC)}:{node.lineno}"
+            candidates: list[bool] = []
+
+            if isinstance(arg, ast.Lambda):
+                offenders.append(f"{where}: lambda is not a coroutine function")
+                continue
+            if isinstance(arg, ast.Name):
+                name = arg.id
+                for scope in enclosing(
+                    node, (ast.FunctionDef, ast.AsyncFunctionDef)
+                ):
+                    for n in ast.walk(scope):
+                        if (
+                            isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                            and n.name == name
+                        ):
+                            candidates.append(isinstance(n, ast.AsyncFunctionDef))
+                    if candidates:
+                        break
+                if not candidates:
+                    for n in tree.body:
+                        if (
+                            isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                            and n.name == name
+                        ):
+                            candidates.append(isinstance(n, ast.AsyncFunctionDef))
+                if not candidates and name in imports:
+                    candidates = defs_in_file(*imports[name])
+                if not candidates and name not in known_async_params:
+                    offenders.append(f"{where}: unresolved handler {name!r}")
+                    continue
+            elif isinstance(arg, ast.Attribute):
+                name = arg.attr
+                if name in aliases:
+                    name = aliases[name]
+                if name in external:
+                    candidates = [
+                        bool(inspect.iscoroutinefunction(external[name]))
+                    ]
+                else:
+                    # Prefer the enclosing class method for self.<method>.
+                    if isinstance(arg.value, ast.Name) and arg.value.id == "self":
+                        for cls in enclosing(node, ast.ClassDef):
+                            for n in cls.body:
+                                if (
+                                    isinstance(
+                                        n, (ast.FunctionDef, ast.AsyncFunctionDef)
+                                    )
+                                    and n.name == name
+                                ):
+                                    candidates.append(
+                                        isinstance(n, ast.AsyncFunctionDef)
+                                    )
+                            if candidates:
+                                break
+                    if not candidates:
+                        candidates = all_defs.get(name, [])
+                if not candidates:
+                    offenders.append(
+                        f"{where}: unresolved handler {ast.unparse(arg)!r}"
+                    )
+                    continue
+            else:
+                offenders.append(
+                    f"{where}: unsupported handler {type(arg).__name__}"
+                )
+                continue
+
+            if not all(candidates) and candidates:
+                offenders.append(f"{where}: sync handler {ast.unparse(arg)!r}")
+
+    assert not offenders, "run_task handlers must be async functions: " + "; ".join(
+        offenders
+    )

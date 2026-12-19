@@ -28,7 +28,7 @@ def _domain(url: str) -> str:
 
 
 def _open_in_app(page: ft.Page, url: str) -> None:
-    def _go() -> None:
+    async def _go() -> None:
         if not is_launchable_url(url):
             return
         # Straight to the full reader - no intermediate half sheet.

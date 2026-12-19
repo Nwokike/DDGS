@@ -2470,7 +2470,7 @@ class ChatSession:
     def _open_in_app(self, url: str) -> None:
         """Open a link the DDGS way: straight into the full reader."""
 
-        def _go() -> None:
+        async def _go() -> None:
             if not is_launchable_url(url):
                 # Untrusted scheme (scraped/model markdown): no fetch, no
                 # launch. mailto: still reaches launch_url below.
