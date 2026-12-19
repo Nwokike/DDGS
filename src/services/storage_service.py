@@ -23,11 +23,6 @@ from core.constants import (
     STORAGE_DEFAULT_TAB,
     STORAGE_EXTRACT_FORMAT,
     STORAGE_HISTORY,
-    STORAGE_IMAGE_COLOR,
-    STORAGE_IMAGE_LAYOUT,
-    STORAGE_IMAGE_LICENSE,
-    STORAGE_IMAGE_SIZE,
-    STORAGE_IMAGE_TYPE,
     STORAGE_IS_PREMIUM,
     STORAGE_LICENSE_EMAIL,
     STORAGE_LICENSE_NAME,
@@ -91,7 +86,7 @@ DEFAULTS: dict[str, Any] = {
     STORAGE_THEME: "system",
     STORAGE_HISTORY: [],
     STORAGE_SAFE_SEARCH: "off",
-    STORAGE_REGION: "wt-wt",
+    STORAGE_REGION: "us-en",
     STORAGE_MAX_RESULTS: 20,
     STORAGE_TIMELIMIT: "",
     STORAGE_BACKEND: "auto",
@@ -323,7 +318,11 @@ class StorageService:
         return await self.set(STORAGE_SAFE_SEARCH, v)
 
     async def get_region(self) -> str:
-        return str(await self.get(STORAGE_REGION, "wt-wt"))
+        # Installs that saved the old "All Regions" value still have it on
+        # disk. ddgs has no such region, so read it back as the default
+        # instead of sending an invalid country code to every engine.
+        region = str(await self.get(STORAGE_REGION, "us-en"))
+        return "us-en" if region == "wt-wt" else region
 
     async def set_region(self, v: str) -> bool:
         return await self.set(STORAGE_REGION, v)
@@ -351,36 +350,6 @@ class StorageService:
 
     async def set_search_retry_min(self, v: int) -> bool:
         return await self.set(STORAGE_SEARCH_RETRY_MIN, int(v))
-
-    async def get_image_size(self) -> str:
-        return str(await self.get(STORAGE_IMAGE_SIZE, ""))
-
-    async def set_image_size(self, v: str) -> bool:
-        return await self.set(STORAGE_IMAGE_SIZE, v)
-
-    async def get_image_color(self) -> str:
-        return str(await self.get(STORAGE_IMAGE_COLOR, ""))
-
-    async def set_image_color(self, v: str) -> bool:
-        return await self.set(STORAGE_IMAGE_COLOR, v)
-
-    async def get_image_type(self) -> str:
-        return str(await self.get(STORAGE_IMAGE_TYPE, ""))
-
-    async def set_image_type(self, v: str) -> bool:
-        return await self.set(STORAGE_IMAGE_TYPE, v)
-
-    async def get_image_layout(self) -> str:
-        return str(await self.get(STORAGE_IMAGE_LAYOUT, ""))
-
-    async def set_image_layout(self, v: str) -> bool:
-        return await self.set(STORAGE_IMAGE_LAYOUT, v)
-
-    async def get_image_license(self) -> str:
-        return str(await self.get(STORAGE_IMAGE_LICENSE, ""))
-
-    async def set_image_license(self, v: str) -> bool:
-        return await self.set(STORAGE_IMAGE_LICENSE, v)
 
     async def get_search_resolution(self) -> str:
         return str(await self.get(STORAGE_SEARCH_RESOLUTION, ""))

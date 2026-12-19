@@ -147,8 +147,10 @@ def AppShell() -> Control:
                 if ctrl:
                     ctrl.open_chat()
 
+            # The spark is the AI glyph; a chat bubble reads as "messages",
+            # and a bubble-with-spark shrinks its star to a dot at mini size.
             page.views[0].floating_action_button = ft.FloatingActionButton(
-                icon=ft.Icons.CHAT_BUBBLE_ROUNDED,
+                icon=ft.Icons.AUTO_AWESOME_ROUNDED,
                 foreground_color=ft.Colors.WHITE,
                 bgcolor=AppColors.PRIMARY,
                 mini=True,

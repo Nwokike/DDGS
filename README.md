@@ -17,7 +17,7 @@
   <a href="https://play.google.com/store/apps/details?id=ng.kiri.ddgs"><img src="https://img.shields.io/badge/Google_Play-3DDC84?style=for-the-badge&logo=google-play&logoColor=white" alt="Google Play Store" /></a>
   <a href="#download"><img src="https://img.shields.io/badge/Download_Windows_EXE-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows EXE" /></a>
   <a href="#download"><img src="https://img.shields.io/badge/Download_Linux_DEB-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux DEB" /></a>
-  <img src="https://img.shields.io/badge/Built_with-Flet_1.1.2-00B0FF?style=for-the-badge&logo=flutter&logoColor=white" alt="Flet 1.1.2" />
+  <img src="https://img.shields.io/badge/Built_with-Flet_1.1.4-00B0FF?style=for-the-badge&logo=flutter&logoColor=white" alt="Flet 1.1.4" />
   <img src="https://img.shields.io/badge/Python-3.14-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.14" />
 </p>
 
@@ -27,11 +27,11 @@
 
 | Capability | What it does |
 | :--- | :--- |
-| **Video downloads** | Quality picker (best / 1080p / 720p / 480p / 360p), live progress, cancel-safe. YouTube resolves to the direct file in the GitHub edition |
+| **Video downloads** | Quality picker, live progress, cancel-safe. YouTube is saved as the single video + audio file YouTube provides (up to 360p, GitHub edition); videos without one can't be downloaded |
 | **Image downloads** | One tap from any image result, filenames cleaned automatically |
 | **Any-format scraping** | Extract a page as Markdown, HTML, rich text, plain text or raw source and save it to a file |
 | **9 search engines** | DuckDuckGo, Brave, Yahoo, Startpage, Mojeek, Wikipedia, Grokipedia (web), Bing (images/news), Anna's Archive (books) |
-| **Pro filters** | Image size/color/type, video resolution/duration, 13 regions, safe search, time filters, up to 100 results |
+| **Pro filters** | Video resolution/duration, 12 regions, safe search, time filters, up to 100 results |
 | **The Assistant** | An agent that searches, fetches, saves and schedules for you, with an approve gate before anything is written |
 | **Credits** | 50/day free, 500/day with Premium; a receipt on every answer; low balance never blocks work mid-turn |
 | **Local-first** | History, settings and logs stay on your device. No account, no sign-up |
@@ -48,7 +48,7 @@
 | Scrape any page → Markdown / HTML / rich text / plain text / raw source | ✅ | ✅ |
 | Download images to your device | ✅ | ✅ |
 | Video downloads with quality picker | ✅ (non-YouTube sources) | ✅ |
-| **YouTube video downloads** | ❌ disabled to comply with Play policy | ✅ **full** |
+| **YouTube video downloads** | ❌ disabled to comply with Play policy | ✅ up to 360p |
 | Desktop builds (Windows / Linux) + in-app updates from GitHub | N/A (Android only) | ✅ |
 | **DDGS Premium**: ad-free + 500 AI credits/day | ❌ not sold (free with ads) | ✅ in-app checkout: card, bank transfer, USDC |
 
@@ -180,7 +180,7 @@ DDGS is a metasearch and content-extraction tool for public search engines and p
 ```bash
 uv sync --frozen     # install exactly what uv.lock pins (includes dev tools)
 uv run ruff check src tests
-uv run pytest -q     # 361 tests
+uv run pytest -q     # 379 tests
 uv run flet run      # desktop app
 ```
 
@@ -191,7 +191,7 @@ ever runs ahead of the app.
 
 | Layer | Technology |
 | :--- | :--- |
-| Frontend | Flet 1.1.2 (Flutter engine) |
+| Frontend | Flet 1.1.4 (Flutter engine) |
 | Search core | `ddgs` 9.16.1 across 9 providers |
 | HTTP | `primp` (Rust, HTTP/2 with browser emulation) |
 | Assistant | kani agent loop over the in-app Kiri router |

@@ -60,12 +60,34 @@ def test_clear_temp_empties_scratch_space(tmp_path, monkeypatch):
     assert list(temp_dir().iterdir()) == []
 
 
+# ── settings ──────────────────────────────────────────────────────────────
+def test_saved_all_regions_setting_reads_back_as_the_default():
+    """"All Regions" (wt-wt) was removed because ddgs has no such region. An
+    install that saved it must not keep sending it to every engine."""
+    from core.constants import STORAGE_REGION
+    from services.storage_service import StorageService
+
+    class Page:  # the same stub the storage round-trip test uses
+        web = False
+
+    async def scenario():
+        svc = StorageService(Page())
+        assert await svc.get_region() == "us-en"
+        await svc.set_region("uk-en")
+        assert await svc.get_region() == "uk-en"
+        # what an older install has on disk
+        assert await svc.set(STORAGE_REGION, "wt-wt")
+        assert await svc.get_region() == "us-en"
+
+    run(scenario())
+
+
 # ── cache ────────────────────────────────────────────────────────────────
 def test_search_key_is_stable_and_filter_sensitive():
     from services.cache_service import search_key
 
-    a = search_key("Nwokike", "text", region="wt-wt", safesearch="moderate")
-    b = search_key("  nwokike ", "text", region="wt-wt", safesearch="moderate")
+    a = search_key("Nwokike", "text", region="uk-en", safesearch="moderate")
+    b = search_key("  nwokike ", "text", region="uk-en", safesearch="moderate")
     c = search_key("Nwokike", "text", region="us-en", safesearch="moderate")
     assert a == b, "case and surrounding space must not fork the cache"
     assert a != c, "a different region must not reuse another region results"
@@ -139,8 +161,8 @@ def test_cached_search_returns_searchresult_objects():
             SearchResult(title="One", url="https://a", snippet="s"),
             SearchResult(title="Two", url="https://b", snippet="s"),
         ]
-        await cache.store_search("q", "text", results, region="wt-wt")
-        back = cache.get_cached_search("q", "text", region="wt-wt")
+        await cache.store_search("q", "text", results, region="uk-en")
+        back = cache.get_cached_search("q", "text", region="uk-en")
         assert back is not None
         assert [r.title for r in back] == ["One", "Two"]
         assert all(isinstance(r, SearchResult) for r in back)

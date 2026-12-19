@@ -137,3 +137,111 @@ def test_real_client_accepts_connect_timeout():
             pass
 
     asyncio.run(go())  # construction only - no request is made
+
+
+class _FakeBytesResponse:
+    def __init__(self, content_type: str, body: bytes) -> None:
+        self.headers = {
+            "content-type": content_type,
+            "content-length": str(len(body)),
+        }
+        self.status_code = 200
+        self._body = body
+
+    def raise_for_status(self) -> None:
+        return None
+
+    async def aiter_bytes(self, _n: int):
+        yield self._body
+
+
+def test_download_renames_to_real_extension_and_returns_final_path(
+    monkeypatch, tmp_path
+):
+    from services import media_downloader as md
+
+    body = b"RIFFfake-webp"
+    _install(monkeypatch, [_FakeBytesResponse("image/webp", body)])
+    dest = tmp_path / "photo.jpg"
+    written, final = asyncio.run(md.download_media("https://host/photo.jpg", str(dest)))
+    assert written == len(body)
+    assert final == str(tmp_path / "photo.webp")
+    assert not dest.exists()
+    assert (tmp_path / "photo.webp").read_bytes() == body
+
+
+def test_download_rename_does_not_overwrite_an_existing_file(monkeypatch, tmp_path):
+    from services import media_downloader as md
+
+    existing = tmp_path / "photo.webp"
+    existing.write_bytes(b"OLD")
+    _install(monkeypatch, [_FakeBytesResponse("image/webp", b"NEW")])
+    written, final = asyncio.run(
+        md.download_media("https://host/photo.jpg", str(tmp_path / "photo.jpg"))
+    )
+    assert written == 3
+    assert final == str(tmp_path / "photo (1).webp")
+    assert existing.read_bytes() == b"OLD"
+    assert (tmp_path / "photo (1).webp").read_bytes() == b"NEW"
+
+
+def test_download_rename_keeps_dots_in_the_parent_directory(monkeypatch, tmp_path):
+    from services import media_downloader as md
+
+    parent = tmp_path / "dir.with.dots"
+    parent.mkdir()
+    _install(monkeypatch, [_FakeBytesResponse("image/webp", b"W")])
+    written, final = asyncio.run(
+        md.download_media("https://host/photo", str(parent / "photo"))
+    )
+    assert written == 1
+    assert final == str(parent / "photo.webp")
+    assert (parent / "photo.webp").exists()
+
+
+def test_download_does_not_rename_when_extension_matches(monkeypatch, tmp_path):
+    from services import media_downloader as md
+
+    body = b"\xff\xd8\xffjpeg"
+    _install(monkeypatch, [_FakeBytesResponse("image/jpeg", body)])
+    dest = tmp_path / "photo.jpg"
+    written, final = asyncio.run(md.download_media("https://host/photo.jpg", str(dest)))
+    assert written == len(body)
+    assert final == str(dest)
+    assert dest.read_bytes() == body
+    assert not (tmp_path / "photo.webp").exists()
+
+
+def test_download_rename_falls_back_when_hardlinks_unsupported(monkeypatch, tmp_path):
+    from services import media_downloader as md
+
+    body = b"fallback"
+
+    def _no_link(_src, _dst):
+        raise OSError("hard links unsupported")
+
+    monkeypatch.setattr(md.os, "link", _no_link)
+    _install(monkeypatch, [_FakeBytesResponse("image/webp", body)])
+    written, final = asyncio.run(
+        md.download_media("https://host/photo.jpg", str(tmp_path / "photo.jpg"))
+    )
+    assert written == len(body)
+    assert final == str(tmp_path / "photo.webp")
+    assert (tmp_path / "photo.webp").read_bytes() == body
+
+
+def test_download_rename_keeps_original_when_move_fails(monkeypatch, tmp_path):
+    from services import media_downloader as md
+
+    def _no_move(_src, _dst):
+        raise OSError("move failed")
+
+    monkeypatch.setattr(md.os, "link", _no_move)
+    monkeypatch.setattr(md.os, "replace", _no_move)
+    _install(monkeypatch, [_FakeBytesResponse("image/webp", b"stay")])
+    written, final = asyncio.run(
+        md.download_media("https://host/photo.jpg", str(tmp_path / "photo.jpg"))
+    )
+    assert written == 4
+    assert final == str(tmp_path / "photo.jpg")
+    assert (tmp_path / "photo.jpg").read_bytes() == b"stay"

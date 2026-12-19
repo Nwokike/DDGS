@@ -9,11 +9,11 @@ on:
       build_version:
         description: "Build version"
         required: true
-        default: "2.2.1"
+        default: "2.2.2"
       build_number:
         description: "Build number"
         required: true
-        default: "11"
+        default: "12"
 
 permissions:
   contents: write
@@ -24,8 +24,8 @@ env:
   # uv's interpreter pin must track pyproject's requires-python (>=3.15):
   # a stale 3.12 here overrides setup-python and kills uv sync --frozen.
   UV_PYTHON: "3.14"
-  BUILD_VERSION: ${{ inputs.build_version || '2.2.1' }}
-  BUILD_NUMBER: ${{ inputs.build_number || '11' }}
+  BUILD_VERSION: ${{ inputs.build_version || '2.2.2' }}
+  BUILD_NUMBER: ${{ inputs.build_number || '12' }}
 
 jobs:
   # ─── 0. Quality gate: nothing builds or publishes until this passes ────
@@ -209,14 +209,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
-      # Flutter 3.24.3 is what flet_cli hardcodes; without this every job
-      # re-downloads the SDK + engine artifacts (~1-2 GB, minutes each).
+      # Label only (the Flutter SDK version is pinned by flet itself);
+      # bump the key when you need to bust a stale SDK cache.
       - name: Cache Flutter SDK
         uses: actions/cache@v4
         with:
           path: ~/flutter
-          key: flutter-3.24.3-${{ runner.os }}-${{ hashFiles('uv.lock') }}
-          restore-keys: flutter-3.24.3-${{ runner.os }}-
+          key: flutter-sdk-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: flutter-sdk-${{ runner.os }}-
       - name: Cache flet templates
         uses: actions/cache@v4
         with:
@@ -343,14 +343,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      # Flutter 3.24.3 is what flet_cli hardcodes; without this every job
-      # re-downloads the SDK + engine artifacts (~1-2 GB, minutes each).
+      # Label only (the Flutter SDK version is pinned by flet itself);
+      # bump the key when you need to bust a stale SDK cache.
       - name: Cache Flutter SDK
         uses: actions/cache@v4
         with:
           path: ~/flutter
-          key: flutter-3.24.3-${{ runner.os }}-${{ hashFiles('uv.lock') }}
-          restore-keys: flutter-3.24.3-${{ runner.os }}-
+          key: flutter-sdk-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: flutter-sdk-${{ runner.os }}-
       - name: Cache flet templates
         uses: actions/cache@v4
         with:
@@ -421,14 +421,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      # Flutter 3.24.3 is what flet_cli hardcodes; without this every job
-      # re-downloads the SDK + engine artifacts (~1-2 GB, minutes each).
+      # Label only (the Flutter SDK version is pinned by flet itself);
+      # bump the key when you need to bust a stale SDK cache.
       - name: Cache Flutter SDK
         uses: actions/cache@v4
         with:
           path: ~/flutter
-          key: flutter-3.24.3-${{ runner.os }}-${{ hashFiles('uv.lock') }}
-          restore-keys: flutter-3.24.3-${{ runner.os }}-
+          key: flutter-sdk-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: flutter-sdk-${{ runner.os }}-
       - name: Cache flet templates
         uses: actions/cache@v4
         with:

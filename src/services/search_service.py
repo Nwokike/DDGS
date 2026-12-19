@@ -25,28 +25,6 @@ try:
     from ddgs.exceptions import DDGSException, RatelimitException
 
     _DDGS_AVAILABLE = True
-    try:
-        # The `wt-wt` region (owner's locale) makes the Wikipedia engine
-        # request `wt.wikipedia.org`, which does not resolve - every text
-        # search surfaced a DNS ConnectError before other engines answered.
-        # Rewrite the language half of the region for that engine only.
-        from ddgs.engines.wikipedia import Wikipedia
-
-        _orig_wiki_build_payload = Wikipedia.build_payload
-
-        def _safe_wiki_build_payload(self, query, *args, **kwargs):
-            region = kwargs.get("region") or (args[0] if args else "us-en")
-            if isinstance(region, str) and region.lower().endswith("-wt"):
-                region = region[:-3] + "-en"
-                if args:
-                    args = (region, *args[1:])
-                else:
-                    kwargs["region"] = region
-            return _orig_wiki_build_payload(self, query, *args, **kwargs)
-
-        Wikipedia.build_payload = _safe_wiki_build_payload
-    except Exception:
-        pass
 except ImportError as e:
     DDGS = None
     _DDGSClass = None
@@ -294,7 +272,7 @@ class SearchService:
             params: dict[str, Any] = {"query": query}
 
             # --- EVERY DDGS SEARCH PARAMETER ---
-            params["region"] = state.region or "wt-wt"
+            params["region"] = state.region or "us-en"
 
             safemap = {"off": "off", "moderate": "moderate", "on": "on"}
             params["safesearch"] = safemap.get(state.safe_search, "moderate")
@@ -325,18 +303,9 @@ class SearchService:
             if state.page and state.page > 1:
                 params["page"] = state.page
 
-            # ddgs 9.16 per-category filters ("" = param omitted)
-            if search_type == "images":
-                for field_name, param_name in (
-                    ("image_size", "size"),
-                    ("image_color", "color"),
-                    ("image_type", "type_image"),
-                    ("image_layout", "layout"),
-                    ("image_license", "license_image"),
-                ):
-                    if value := getattr(state, field_name):
-                        params[param_name] = value
-            elif search_type == "videos":
+            # ddgs 9.16 per-category filters ("" = param omitted). Images
+            # have none: ddgs's Bing engine ignores every image filter.
+            if search_type == "videos":
                 for field_name, param_name in (
                     ("search_resolution", "resolution"),
                     ("search_duration", "duration"),
@@ -683,7 +652,10 @@ class SearchService:
             async with primp.AsyncClient(**_primp_client_kwargs(10)) as client:
                 resp = await client.get(
                     "https://openlibrary.org/search.json",
-                    params={"q": query, "limit": "20"},
+                    # The page is what makes "Load more" advance: without it
+                    # every page returned the same first 20 books. A string,
+                    # because primp only accepts string param values.
+                    params={"q": query, "limit": "20", "page": str(state.page)},
                 )
             if resp.status_code != 200:
                 return [], f"HTTP {resp.status_code}"

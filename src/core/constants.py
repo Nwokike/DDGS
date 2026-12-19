@@ -19,11 +19,6 @@ STORAGE_THREADS = "threads"
 STORAGE_PAGE = "page"
 STORAGE_EXTRACT_FORMAT = "extract_format"
 STORAGE_VIDEO_QUALITY = "video_quality"
-STORAGE_IMAGE_SIZE = "image_size"
-STORAGE_IMAGE_COLOR = "image_color"
-STORAGE_IMAGE_TYPE = "image_type"
-STORAGE_IMAGE_LAYOUT = "image_layout"
-STORAGE_IMAGE_LICENSE = "image_license"
 STORAGE_SEARCH_RESOLUTION = "search_resolution"
 STORAGE_SEARCH_DURATION = "search_duration"
 STORAGE_SEARCH_LICENSE = "search_license"
@@ -123,58 +118,10 @@ TIMELIMIT_OPTIONS = [
     {"key": "y", "label": "Past year"},
 ]
 
-# ddgs 9.16 image/video search filters. Values mirror ddgs/cli.py choices;
+# ddgs 9.16 video search filters. Values mirror ddgs/cli.py choices;
 # "" means "don't send the param" (engine default = no filtering).
-IMAGE_SIZE_OPTIONS = [
-    {"key": "", "label": "Any size"},
-    {"key": "Small", "label": "Small"},
-    {"key": "Medium", "label": "Medium"},
-    {"key": "Large", "label": "Large"},
-    {"key": "Wallpaper", "label": "Wallpaper"},
-]
-
-IMAGE_COLOR_OPTIONS = [
-    {"key": "", "label": "Any color"},
-    {"key": "Monochrome", "label": "Monochrome"},
-    {"key": "Red", "label": "Red"},
-    {"key": "Orange", "label": "Orange"},
-    {"key": "Yellow", "label": "Yellow"},
-    {"key": "Green", "label": "Green"},
-    {"key": "Blue", "label": "Blue"},
-    {"key": "Purple", "label": "Purple"},
-    {"key": "Pink", "label": "Pink"},
-    {"key": "Brown", "label": "Brown"},
-    {"key": "Black", "label": "Black"},
-    {"key": "Gray", "label": "Gray"},
-    {"key": "Teal", "label": "Teal"},
-    {"key": "White", "label": "White"},
-]
-
-IMAGE_TYPE_OPTIONS = [
-    {"key": "", "label": "Any type"},
-    {"key": "photo", "label": "Photo"},
-    {"key": "clipart", "label": "Clipart"},
-    {"key": "gif", "label": "GIF"},
-    {"key": "transparent", "label": "Transparent"},
-    {"key": "line", "label": "Line drawing"},
-]
-
-IMAGE_LAYOUT_OPTIONS = [
-    {"key": "", "label": "Any layout"},
-    {"key": "Square", "label": "Square"},
-    {"key": "Tall", "label": "Tall"},
-    {"key": "Wide", "label": "Wide"},
-]
-
-IMAGE_LICENSE_OPTIONS = [
-    {"key": "", "label": "Any license"},
-    {"key": "Public", "label": "Public"},
-    {"key": "Share", "label": "Share"},
-    {"key": "ShareCommercially", "label": "Share commercially"},
-    {"key": "Modify", "label": "Modify"},
-    {"key": "ModifyCommercially", "label": "Modify commercially"},
-]
-
+# There are no image filters on purpose: ddgs's Bing engine (the one that
+# serves images) ignores every one of them, so they silently did nothing.
 VIDEO_RESOLUTION_OPTIONS = [
     {"key": "", "label": "Any resolution"},
     {"key": "high", "label": "High"},
@@ -256,8 +203,10 @@ EXTRACT_FORMAT_SHORT = {
     "content": "Raw",
 }
 
+# ddgs splits a region into country and language ("us-en"). There is no
+# "all regions" code: the old wt-wt entry sent country "wt" to Startpage,
+# Mojeek and Brave, and a dead wt.wikipedia.org host to Wikipedia.
 REGIONS = [
-    {"key": "wt-wt", "label": "All Regions"},
     {"key": "us-en", "label": "United States (English)"},
     {"key": "uk-en", "label": "United Kingdom (English)"},
     {"key": "de-de", "label": "Germany (Deutsch)"},

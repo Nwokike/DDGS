@@ -22,11 +22,6 @@ from core.constants import (
     BACKEND_OPTIONS_TEXT,
     BACKEND_OPTIONS_VIDEOS,
     EXTRACT_FORMATS,
-    IMAGE_COLOR_OPTIONS,
-    IMAGE_LAYOUT_OPTIONS,
-    IMAGE_LICENSE_OPTIONS,
-    IMAGE_SIZE_OPTIONS,
-    IMAGE_TYPE_OPTIONS,
     MAX_RESULTS_PRESETS,
     REGIONS,
     SAFE_SEARCH_OPTIONS,
@@ -500,65 +495,7 @@ def HomeScreen() -> Control:
                 width=160,
             ),
         ]
-        if active_tab == "images":
-            tools_controls += [
-                _make_compact_dropdown(
-                    "Size",
-                    ft.Icons.CROP_ROUNDED,
-                    state.image_size,
-                    [
-                        ft.dropdown.Option(o["key"], o["label"])
-                        for o in IMAGE_SIZE_OPTIONS
-                    ],
-                    lambda e: controller.save("image_size", e.control.value),
-                    width=130,
-                ),
-                _make_compact_dropdown(
-                    "Color",
-                    ft.Icons.PALETTE_ROUNDED,
-                    state.image_color,
-                    [
-                        ft.dropdown.Option(o["key"], o["label"])
-                        for o in IMAGE_COLOR_OPTIONS
-                    ],
-                    lambda e: controller.save("image_color", e.control.value),
-                    width=140,
-                ),
-                _make_compact_dropdown(
-                    "Type",
-                    ft.Icons.PHOTO_ROUNDED,
-                    state.image_type,
-                    [
-                        ft.dropdown.Option(o["key"], o["label"])
-                        for o in IMAGE_TYPE_OPTIONS
-                    ],
-                    lambda e: controller.save("image_type", e.control.value),
-                    width=130,
-                ),
-                _make_compact_dropdown(
-                    "Layout",
-                    ft.Icons.ASPECT_RATIO_ROUNDED,
-                    state.image_layout,
-                    [
-                        ft.dropdown.Option(o["key"], o["label"])
-                        for o in IMAGE_LAYOUT_OPTIONS
-                    ],
-                    lambda e: controller.save("image_layout", e.control.value),
-                    width=130,
-                ),
-                _make_compact_dropdown(
-                    "License",
-                    ft.Icons.POLICY_ROUNDED,
-                    state.image_license,
-                    [
-                        ft.dropdown.Option(o["key"], o["label"])
-                        for o in IMAGE_LICENSE_OPTIONS
-                    ],
-                    lambda e: controller.save("image_license", e.control.value),
-                    width=160,
-                ),
-            ]
-        elif active_tab == "videos":
+        if active_tab == "videos":
             tools_controls += [
                 _make_compact_dropdown(
                     "Resolution",

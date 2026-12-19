@@ -178,7 +178,7 @@ async def download_media(url: str, quality: str = "best", svc=None) -> str:
         ext = ext_from_url(url, "mp4")
         stem = f"media-{int(time.time()) % 100000}"
     dest = unique_path(default_save_dir(), f"{stem}.{ext}")
-    written = await asyncio.wait_for(
+    written, dest = await asyncio.wait_for(
         _dl(url, dest, referer=None, expect_media=False), DL_TIMEOUT
     )
     if written <= 0:

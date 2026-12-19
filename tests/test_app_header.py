@@ -58,15 +58,15 @@ def test_version_chip_default_state():
     text_controls = [c for c in _texts(chip) if isinstance(c, ft.Text)]
     assert len(text_controls) == 1
     assert text_controls[0].value == f"v{_APP_VERSION}"
-    assert text_controls[0].value == "v2.2.1"
+    assert text_controls[0].value == "v2.2.2"
 
 
 def test_version_chip_update_available_state():
     """When update_available is True, morphs into 'Update: {version} Available!' with dot."""
     state.update_available = True
     state.update_data = {
-        "version": "2.2.1",
-        "build_number": 12,
+        "version": "2.2.2",
+        "build_number": 99,
         "type": "update",
     }
     page = _FakePage()
@@ -77,12 +77,12 @@ def test_version_chip_update_available_state():
     assert chip.border is not None
 
     text_values = [c.value for c in _texts(chip) if isinstance(c, ft.Text) and c.value]
-    assert any("Update: 2.2.1 Available!" in v for v in text_values)
+    assert any("Update: 2.2.2 Available!" in v for v in text_values)
 
     # Announcement type shows "News"
     state.update_data = {
-        "version": "2.2.1",
-        "build_number": 12,
+        "version": "2.2.2",
+        "build_number": 99,
         "type": "announcement",
     }
     chip_ann = _build_version_chip(page)

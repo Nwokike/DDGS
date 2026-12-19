@@ -63,9 +63,83 @@ def ext_from_url(url: str, default: str = "bin") -> str:
     last = path.rsplit("/", 1)[-1]
     if "." in last:
         ext = last.rsplit(".", 1)[-1].lower()
-        if 1 <= len(ext) <= 5:
+        if 1 <= len(ext) <= 5 and ext.isalnum():
             return ext
     return default
+
+
+_EXT_BY_CTYPE = {
+    "image/jpeg": "jpg",
+    "image/jpg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "image/avif": "avif",
+    "image/svg+xml": "svg",
+    "image/bmp": "bmp",
+    "image/x-icon": "ico",
+    "image/vnd.microsoft.icon": "ico",
+    "video/mp4": "mp4",
+    "video/webm": "webm",
+    "video/quicktime": "mov",
+    "audio/mpeg": "mp3",
+    "audio/mp4": "m4a",
+    "application/pdf": "pdf",
+}
+
+
+def ext_from_content_type(content_type: str | None) -> str | None:
+    """Extension implied by a response Content-Type, or ``None`` when unknown.
+
+    The URL path lies: image hosts routinely serve WebP bytes from a ``.jpg``
+    URL, so the saved file must be named for what it IS, not what the URL says.
+    """
+    if not content_type:
+        return None
+    mime = content_type.split(";", 1)[0].strip().lower()
+    return _EXT_BY_CTYPE.get(mime)
+
+
+def _unique_dest(path: str) -> str:
+    """Pick ``path`` or the first free ``name (n).ext`` beside it."""
+    if not os.path.exists(path):
+        return path
+    root, ext = os.path.splitext(path)
+    n = 1
+    while True:
+        candidate = f"{root} ({n}){ext}"
+        if not os.path.exists(candidate):
+            return candidate
+        n += 1
+
+
+def _move_no_clobber(src: str, dst: str) -> str:
+    """Move ``src`` to a free name derived from ``dst`` without overwriting.
+
+    Uses an exclusive hard link so a concurrent download cannot be clobbered
+    between the uniqueness check and the move; falls back to ``os.replace``
+    when hard links are unavailable. Returns the final path (``src`` if the
+    move failed, with a warning).
+    """
+    while True:
+        dst = _unique_dest(dst)
+        try:
+            os.link(src, dst)
+        except FileExistsError:
+            continue
+        except OSError:
+            try:
+                os.replace(src, dst)
+                return dst
+            except OSError as exc:
+                logger.warning("Could not rename %s to %s: %s", src, dst, exc)
+                return src
+        else:
+            try:
+                os.unlink(src)
+            except OSError:
+                pass
+            return dst
 
 
 async def download_media(
@@ -79,8 +153,8 @@ async def download_media(
     chunk_size: int = _CHUNK,
     cancel_event: asyncio.Event | None = None,
     on_progress=None,
-) -> int:
-    """Stream ``url`` to ``dest`` and return bytes written.
+) -> tuple[int, str]:
+    """Stream ``url`` to ``dest`` and return ``(bytes_written, final_path)``.
 
     Uses ``primp`` (browser impersonation + redirects). If ``expect_media`` is
     True and the response is HTML, raises ``NotMediaError`` so the caller can
@@ -88,6 +162,11 @@ async def download_media(
     are written (``total`` is ``None`` when the size is unknown). If
     ``cancel_event`` is set mid-download, raises ``DownloadCancelled`` after
     removing the partial file.
+
+    The file is renamed to match the real bytes when the Content-Type names a
+    known media type that disagrees with the destination extension (image
+    hosts routinely serve WebP bytes from a ``.jpg`` URL). A colliding target
+    gets a `` (n)`` suffix instead of overwriting an earlier download.
     """
     headers = {}
     if referer:
@@ -123,6 +202,13 @@ async def download_media(
                     raise NotMediaError(
                         f"Response is not a media file (content-type: {ctype or 'unknown'})"
                     )
+                sniffed = ext_from_content_type(ctype)
+                base_dest, current_suffix = os.path.splitext(dest)
+                current_ext = current_suffix.lstrip(".").lower()
+                # Rename target decided now, applied after the file is closed.
+                real_dest = dest
+                if sniffed and sniffed != current_ext:
+                    real_dest = _unique_dest(f"{base_dest}.{sniffed}")
 
                 total = _safe_int(r.headers.get("content-length"))
                 completed = False
@@ -152,13 +238,11 @@ async def download_media(
                         except OSError:
                             pass
                     raise
-            # Success: the file is fully written and closed. Return HERE -
-            # falling through used to loop to the next profile, download
-            # the file a second time, and then raise "the download was
-            # refused" as if nothing had been saved (the return lived as
-            # dead code after the loop's raise).
+            # Success: the file is fully written and closed.
+            if real_dest != dest:
+                dest = _move_no_clobber(dest, real_dest)
             logger.info("Downloaded %d bytes to %s", written, dest)
-            return written
+            return written, dest
         except primp.StatusError as exc:
             # primp errors are NOT builtins (PrimpError, not OSError), so
             # they used to escape every caller's handler: map them to plain

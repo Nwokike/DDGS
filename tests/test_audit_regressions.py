@@ -426,24 +426,22 @@ def test_cache_key_changes_with_every_result_shaping_setting():
     from services.cache_service import search_key
 
     base = {
-        "region": "wt-wt",
+        "region": "us-en",
         "safesearch": "moderate",
         "timelimit": "",
         "backend": "auto",
         "max_results": "20",
         "page": "1",
-        "image_size": "",
         "video_quality": "best",
     }
     key = search_key("q", "images", **base)
     for field, other in (
-        ("region", "us-en"),
+        ("region", "uk-en"),
         ("safesearch", "strict"),
         ("timelimit", "d"),
         ("backend", "google"),
         ("max_results", "100"),
         ("page", "2"),
-        ("image_size", "Large"),
         ("video_quality", "worst"),
     ):
         assert search_key("q", "images", **{**base, field: other}) != key, (
@@ -456,11 +454,6 @@ def test_controller_cache_filters_cover_the_real_settings():
     for field in (
         "max_results",
         "page",
-        "image_size",
-        "image_color",
-        "image_type",
-        "image_layout",
-        "image_license",
         "video_quality",
         "search_resolution",
         "search_duration",
@@ -594,6 +587,57 @@ def test_youtube_fallback_is_callable_the_way_it_is_called():
     )
     # the sibling genuinely lives on the class
     assert hasattr(SearchService, "_openlibrary_book_fallback")
+
+
+def test_openlibrary_fallback_asks_for_the_page_load_more_is_on(monkeypatch):
+    """Load more bumps state.page, but the books fallback always asked
+    OpenLibrary for page 1, so every tap returned the same books."""
+    import primp
+
+    from core.state import state
+    from services.search_service import SearchService
+
+    captured: dict = {}
+
+    class _Resp:
+        status_code = 200
+
+        def json(self):
+            return {"docs": [{"title": "T", "key": "/works/OL1W"}]}
+
+    class _Client:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, url, params=None, **kwargs):
+            captured.update(params or {})
+            return _Resp()
+
+    monkeypatch.setattr(primp, "AsyncClient", _Client)
+    monkeypatch.setattr(state, "page", 3)
+    results, err = asyncio.run(SearchService()._openlibrary_book_fallback("Nigeria"))
+    assert err is None and len(results) == 1
+    # primp rejects an int param value, and a fake client would hide that
+    assert captured["page"] == "3", "the fallback must ask for the page Load more is on"
+
+
+def test_ddgs_wikipedia_engine_is_left_unpatched():
+    """The app used to replace ddgs's Wikipedia.build_payload at import to
+    survive the invalid wt-wt region. That region is gone, so the library's
+    own engine must be exactly what ddgs shipped."""
+    from ddgs.engines.wikipedia import Wikipedia
+    from services import search_service  # noqa: F401 - importing runs the module top level
+
+    build = Wikipedia.build_payload
+    assert build.__module__ == "ddgs.engines.wikipedia"
+    assert build.__qualname__ == "Wikipedia.build_payload"
+    assert not hasattr(search_service, "_safe_wiki_build_payload")
 
 
 # ── the uncommitted premium fix must stay in place ──────────────────────

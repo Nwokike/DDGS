@@ -228,6 +228,9 @@ async def _download_media(page: ft.Page, result: SearchResult, search_type: str)
     # confusing "not a media file" failure, because a YouTube watch page is
     # always HTML.
     yt_unresolved = False
+    # Why the resolver gave up, in its own words: "no single-file stream"
+    # and "YouTube refused the request" are different problems.
+    yt_reason = ""
 
     if is_image:
         media_url = result.image_url or result.url
@@ -303,12 +306,15 @@ async def _download_media(page: ft.Page, result: SearchResult, search_type: str)
             ) as _ex:
                 __import__("logging").getLogger("app").debug(f"Ignored: {_ex}")
                 yt_unresolved = True
+                yt_reason = str(_ex)
         if yt_unresolved:
             _show_feedback(
                 page,
                 "Could not fetch this video",
-                "No downloadable stream was found for that link. Try "
-                "opening it in your browser instead.",
+                f"{yt_reason or 'YouTube has no downloadable stream with audio for this video.'} "
+                "DDGS can only save a video YouTube provides as one video and audio file "
+                "(up to 360p); it cannot merge separate HD streams. "
+                "Try another video, or open this one on YouTube.",
                 is_error=True,
             )
             return
@@ -379,7 +385,7 @@ async def _download_media(page: ft.Page, result: SearchResult, search_type: str)
 
     try:
         if is_video:
-            await download_media(
+            _, path = await download_media(
                 media_url,
                 path,
                 referer=result.url,
@@ -392,7 +398,7 @@ async def _download_media(page: ft.Page, result: SearchResult, search_type: str)
             # the video branch already had. Without it a broken image host
             # returning an HTML error page was written to the .jpg the user
             # had just chosen and the UI reported Download Complete.
-            await download_media(
+            _, path = await download_media(
                 media_url,
                 path,
                 referer=result.url,

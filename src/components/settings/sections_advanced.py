@@ -94,8 +94,9 @@ def build_downloads_section(page: ft.Page, set_fn: Callable) -> ft.Container:
                     tooltip="Preferred video quality",
                 ),
                 ft.Text(
-                    "Preferred quality when downloading videos. "
-                    "YouTube is resolved to a direct file; other sources are fetched as-is."
+                    "Preferred quality when downloading videos. YouTube only "
+                    "provides combined video and audio up to 360p, so higher "
+                    "settings resolve to 360p; other sources are fetched as-is."
                     + (
                         " (YouTube downloads are disabled in this Play Store "
                         "edition. See About.)"

@@ -15,7 +15,7 @@ import flet as ft
 def test_fab_markup_constructs():
     # Mirrors app_shell's Ask Assistant FAB: CollabShell recipe, no badge.
     fab = ft.FloatingActionButton(
-        icon=ft.Icons.CHAT_BUBBLE_ROUNDED,
+        icon=ft.Icons.AUTO_AWESOME_ROUNDED,
         foreground_color=ft.Colors.WHITE,
         bgcolor="#B33A1D",
         mini=True,

@@ -351,11 +351,6 @@ class AppController:
             state.search_retry_min = await storage.get_search_retry_min()
             state.page = await storage.get_page()
             state.reasoning_effort = await storage.get_reasoning_effort()
-            state.image_size = await storage.get_image_size()
-            state.image_color = await storage.get_image_color()
-            state.image_type = await storage.get_image_type()
-            state.image_layout = await storage.get_image_layout()
-            state.image_license = await storage.get_image_license()
             state.search_resolution = await storage.get_search_resolution()
             state.search_duration = await storage.get_search_duration()
             state.search_license = await storage.get_search_license()
@@ -425,11 +420,6 @@ class AppController:
                 self.storage.set_search_retry_min,
                 "search_retry_min",
             ),
-            "image_size": (self.storage.set_image_size, "image_size"),
-            "image_color": (self.storage.set_image_color, "image_color"),
-            "image_type": (self.storage.set_image_type, "image_type"),
-            "image_layout": (self.storage.set_image_layout, "image_layout"),
-            "image_license": (self.storage.set_image_license, "image_license"),
             "search_resolution": (
                 self.storage.set_search_resolution,
                 "search_resolution",
@@ -629,12 +619,6 @@ class AppController:
             "proxy": "1" if state.proxy else "",
             "verify_ssl": str(bool(state.verify_ssl)),
             "threads": str(state.threads),
-            # Image filters
-            "image_size": state.image_size,
-            "image_color": state.image_color,
-            "image_type": state.image_type,
-            "image_layout": state.image_layout,
-            "image_license": state.image_license,
             # Video filters
             "video_quality": state.video_quality,
             "search_resolution": state.search_resolution,

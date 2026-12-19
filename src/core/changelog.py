@@ -4,6 +4,17 @@ current app version (components.settings.version._APP_VERSION) in sync
 when bumping (guarded by tests)."""
 
 CHANGELOG: dict[str, str] = {
+    "2.2.2": (
+        "- Dependencies refreshed to the latest compatible releases (Flet 1.1.4, "
+        "httpx 0.29, and security/tooling updates), with Android package ceilings "
+        "pinned so the APK build stays reliable\n"
+        "- Search is more reliable by default: the invalid All Regions option is "
+        "gone, and book search Load more now advances through pages correctly\n"
+        "- Video downloads are clearer and safer: the app explains YouTube's "
+        "single-file (up to 360p) limit honestly, and downloaded images keep the "
+        "correct file extension even when a host serves WebP from a .jpg URL\n"
+        "- Ask Assistant now uses a clearer AI sparkle icon"
+    ),
     "2.2.1": (
         "- Searches that come back with zero or few results now "
         "automatically retry once with every provider: rate-limited and "

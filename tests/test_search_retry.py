@@ -24,7 +24,7 @@ def _fresh_state():
     state.search_retry_enabled = True
     state.search_retry_min = 4
     state.backend = "auto"
-    state.region = "wt-wt"
+    state.region = "us-en"
     state.safe_search = "moderate"
     state.max_results = 20
     state.page = 1
@@ -33,11 +33,6 @@ def _fresh_state():
     state.verify_ssl = True
     state.threads = 0
     for field in (
-        "image_size",
-        "image_color",
-        "image_type",
-        "image_layout",
-        "image_license",
         "search_resolution",
         "search_duration",
         "search_license",
