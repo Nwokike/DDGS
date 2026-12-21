@@ -1,9 +1,9 @@
 {
-  "build_number": 11,
-  "version": "2.2.1",
+  "build_number": 12,
+  "version": "2.2.2",
   "type": "update",
-  "title": "DDGS 2.2.1",
-  "release_notes": "- Zero and few-result searches automatically retry once with every provider\n- Reader header restored with the page's real name, actions and format chips on their own rows\n- Pills everywhere, filter track always visible and centered; safe search defaults to off\n- Load more spinner; one half screen; cached AI summaries; instant model dropdown\n- Source picker reads the live provider registry",
+  "title": "DDGS 2.2.2",
+  "release_notes": "- Dependencies refreshed to the latest compatible releases (Flet 1.1.4, httpx 0.29, and security/tooling updates), with Android package ceilings pinned so the APK build stays reliable\n- Search is more reliable by default: the invalid All Regions option is gone, Brave's broken relative /go/v1 result links are dropped and skipped by automatic and retry searches so real results come from the other engines, and book search Load more advances through pages correctly\n- YouTube downloads work again at every quality the video offers, from 144p up to 4K60/HDR when available: separate video and audio streams are fetched and merged in-app, each download lets you pick from the video's actual qualities, refused stream links refresh automatically, and downloaded images keep the correct file extension even when a host serves WebP or AVIF from a .jpg URL\n- Startup embeds at most one AI router instance, fixing the duplicate 8082 and 8083 listeners; the content reader refuses relative links before they reach the extractor\n- Fixed a crash when tapping Assistant overview and source links under Flet 1.1.4, with a guard test so task handlers stay async\n- Ask Assistant now uses a clearer AI sparkle icon",
   "mandatory": false,
   "github_url": "https://github.com/Nwokike/DDGS/releases/latest",
   "playstore_url": "https://play.google.com/store/apps/details?id=ng.kiri.ddgs"
