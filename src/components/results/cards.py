@@ -19,7 +19,6 @@ from components.results.downloader import (
 from core import theme, tokens
 from core.snack import show_snack
 from core.state import SearchResult, state
-from core.styles import build_banner_ad
 from core.theme import AppColors
 from core.utils import FetchNav, display_url, resolve_url, set_extract_format
 
@@ -242,7 +241,6 @@ def _extract_card(result: dict | None, page: ft.Page) -> ft.Container:
                     height=1, color=ft.Colors.with_opacity(0.08, ft.Colors.ON_SURFACE)
                 ),
                 display,
-                build_banner_ad(page),
             ],
             spacing=tokens.SPACE_SM,
             scroll=ft.ScrollMode.AUTO,

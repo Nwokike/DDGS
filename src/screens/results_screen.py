@@ -11,6 +11,12 @@ import flet as ft
 from flet import Control
 
 from components.app_header import _build_version_chip
+from components.native_ad import (
+    NATIVE_MEDIUM,
+    NATIVE_SMALL,
+    insert_periodic_ads,
+    pooled_native_ad,
+)
 from components.results.empty_states import (
     build_empty_results_box,
     build_error_box,
@@ -21,7 +27,6 @@ from contexts.app_state_ctx import AppStateCtx
 from contexts.controller_ctx import ControllerMethodsCtx
 from core import theme, tokens
 from core.theme import AppColors
-from core.styles import build_banner_ad
 
 
 @ft.component
@@ -156,7 +161,16 @@ def ResultsScreen() -> Control:
         # Import extract card from old views/ during migration
         from components.results.cards import _extract_card
 
-        results_content = _extract_card(extract_result, page)
+        # The in-flow ad sits outside the glass card, aligned with the
+        # results padding; the pinned bottom slot stays Small.
+        results_content = ft.Column(
+            [
+                _extract_card(extract_result, page),
+                pooled_native_ad("extract-inline", page, NATIVE_MEDIUM),
+            ],
+            spacing=tokens.SPACE_SM,
+            expand=True,
+        )
     elif results:
         # Import card builders from old views/ during migration
         from components.results.cards import CARD_BUILDERS, _text_card
@@ -190,11 +204,10 @@ def ResultsScreen() -> Control:
         else:
             from components.ai_overview import build_ai_overview
 
-            cards = []
-            for idx, r in enumerate(results):
-                if idx > 0 and idx % 4 == 0:
-                    cards.append(build_banner_ad(page))
-                cards.append(builder(r, idx, page))
+            cards = [builder(r, idx, page) for idx, r in enumerate(results)]
+            cards = insert_periodic_ads(
+                cards, slot_prefix="results", every=4, page=page
+            )
             results_content = ft.Column(
                 [
                     build_ai_overview(page),
@@ -262,7 +275,16 @@ def ResultsScreen() -> Control:
                     ),
                 ),
                 results_container,
-                build_banner_ad(page),
+                # Pinned bottom slot (cannot scroll past): Small native ad.
+                ft.Container(
+                    content=pooled_native_ad("results-pinned", page, NATIVE_SMALL),
+                    padding=ft.Padding(
+                        tokens.SPACE_MD,
+                        tokens.SPACE_XS,
+                        tokens.SPACE_MD,
+                        tokens.SPACE_SM,
+                    ),
+                ),
             ],
             spacing=0,
             expand=True,

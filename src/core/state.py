@@ -148,6 +148,7 @@ class AppState:
 
         # ── Ad tracking ──
         self.last_interstitial_ts: float = 0.0  # central 60s gap guard
+        self.can_request_ads: bool = True  # synced from UMP consent verdict
 
         # ── AI mode (DDGS 2.0) - chat via the Ask Assistant FAB ──
         self.ai_mode_enabled: bool = True
@@ -197,6 +198,7 @@ class AppState:
         self.last_results = {}
         self.extract_result = None
         self.is_online = True
+        self.can_request_ads = True
 
 
 state = AppState()

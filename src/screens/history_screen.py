@@ -12,7 +12,7 @@ from components.app_header import AppHeader
 from contexts.app_state_ctx import AppStateCtx
 from contexts.controller_ctx import ControllerMethodsCtx
 from core import theme, tokens
-from core.styles import build_banner_ad
+from components.native_ad import NATIVE_SMALL, pooled_native_ad
 from core.theme import AppColors
 from core.snack import show_snack
 
@@ -271,7 +271,18 @@ def HistoryScreen() -> Control:
                     padding=ft.Padding(tokens.SPACE_MD, 0, tokens.SPACE_MD, 0),
                     expand=True,
                 ),
-                build_banner_ad(flet_context.page),
+                # Pinned bottom slot (cannot scroll past): Small native ad.
+                ft.Container(
+                    content=pooled_native_ad(
+                        "history-pinned", flet_context.page, NATIVE_SMALL
+                    ),
+                    padding=ft.Padding(
+                        tokens.SPACE_MD,
+                        tokens.SPACE_XS,
+                        tokens.SPACE_MD,
+                        tokens.SPACE_SM,
+                    ),
+                ),
             ],
             spacing=0,
             expand=True,

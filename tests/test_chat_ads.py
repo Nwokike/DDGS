@@ -13,10 +13,44 @@ import sys
 from pathlib import Path
 
 import flet as ft
+import pytest
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
+
+
+@pytest.fixture(autouse=True)
+def _clean_chat_ad_state(monkeypatch):
+    from components.native_ad import clear_native_ad_pool
+    from core.state import state
+
+    monkeypatch.setattr(state, "can_request_ads", True)
+    monkeypatch.setattr(state, "ad_service", None, raising=False)
+    clear_native_ad_pool()
+    yield
+    clear_native_ad_pool()
+
+
+def _ad_template(control):
+    import flet_ads as fta
+
+    found = []
+
+    def walk(c):
+        if isinstance(c, fta.NativeAd):
+            found.append(c)
+        for attr in ("content", "controls"):
+            kid = getattr(c, attr, None)
+            if isinstance(kid, list):
+                for item in kid:
+                    walk(item)
+            elif kid is not None:
+                walk(kid)
+
+    walk(control)
+    assert len(found) == 1
+    return found[0].template_style.template_type
 
 
 def _session_stub(platform=ft.PagePlatform.ANDROID):
@@ -95,6 +129,10 @@ def test_ad_after_every_reply_but_never_the_last(tmp_path, monkeypatch):
     assert isinstance(controls[2], ft.Row)
     assert isinstance(controls[5], ft.Row)
     assert not isinstance(controls[-1], ft.Row)
+    import flet_ads as fta
+
+    assert _ad_template(controls[2]) is fta.NativeAdTemplateType.MEDIUM
+    assert _ad_template(controls[5]) is fta.NativeAdTemplateType.SMALL
 
 
 def test_single_exchange_ends_on_the_message(tmp_path, monkeypatch):
@@ -156,7 +194,7 @@ def test_desktop_gets_no_ad_rows(tmp_path, monkeypatch):
 
 def test_ad_slot_keeps_its_identity_across_renders(tmp_path, monkeypatch):
     """The pool stops native ad churn: emit() re-renders ~5x per second
-    while streaming, and a fresh BannerAd per render would rebuild the
+    while streaming, and a fresh NativeAd per render would rebuild the
     native view per token."""
     monkeypatch.setenv("FLET_APP_STORAGE_DATA", str(tmp_path / "data"))
     ChatSession, Page = _session_stub()

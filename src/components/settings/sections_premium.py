@@ -185,14 +185,17 @@ def _retry_prices(page: ft.Page, premium) -> None:
         pass
 
 
-def build_premium_section(page: ft.Page) -> ft.Container:
+def build_premium_section(
+    page: ft.Page, *, narrow: bool | None = None
+) -> ft.Container:
     """The Premium card. Channel choice is a build-time policy, not a toggle.
 
     The play channel never reaches this builder: settings_screen skips it
     (KTV Player rule: not even a disabled card on the Play AAB).
     """
     controller = getattr(page, "_ddgs_controller", None)
-    narrow = bool(page.width and page.width < 560)
+    if narrow is None:
+        narrow = bool(page.width and page.width < 560)
     premium = getattr(controller, "premium", None)
     # Availability is a build property: KTV Player gates it on CHANNEL and
     # so do we. A Play build has no licence service instance at all.

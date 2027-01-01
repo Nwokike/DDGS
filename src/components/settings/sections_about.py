@@ -225,6 +225,39 @@ def _open_version_dialog(page: ft.Page):
         show_update_dialog(page, None)
 
 
+def _ad_privacy_row(page) -> ft.Control | None:
+    """Persistent UMP entry point when regulation requires one."""
+    ad_service = getattr(state, "ad_service", None)
+    if ad_service is None or not getattr(
+        ad_service, "privacy_options_required", False
+    ):
+        return None
+
+    def _open(e=None):
+        async def _run():
+            result = await ad_service.show_privacy_options()
+            message = {
+                "form_shown": "Ad privacy options updated.",
+                "not_required": "No ad privacy options are required in your region.",
+                "no_manager": "Ad privacy options are unavailable right now.",
+            }.get(result, "Could not open ad privacy options.")
+            show_snack(page, ft.SnackBar(ft.Text(message)))
+
+        page.run_task(_run)
+
+    return ui.setting_row(
+        ft.Icons.PRIVACY_TIP_ROUNDED,
+        "Ad privacy options",
+        "Change your ad consent choices",
+        ft.Icon(
+            ft.Icons.CHEVRON_RIGHT_ROUNDED,
+            size=15,
+            color=ft.Colors.ON_SURFACE_VARIANT,
+        ),
+        on_click=_open,
+    )
+
+
 def build_about_section(
     page: ft.Page, privacy_url: str, terms_url: str
 ) -> ft.Container:
@@ -292,6 +325,11 @@ def build_about_section(
                     _more_apps_subtitle(page),
                     _external_trailing(),
                     on_click=lambda e: _launch(page, _more_apps_url(page)),
+                ),
+                *(
+                    [row]
+                    if (row := _ad_privacy_row(page)) is not None
+                    else []
                 ),
                 # KTV Player's version header: icon + app name + a LIVE
                 # status line. Tap opens the dialog; when the feed carries

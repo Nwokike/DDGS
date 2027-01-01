@@ -1661,7 +1661,11 @@ class ChatSession:
         Premium and desktop return None: no placeholder rows, so a paid or
         wide conversation has no stray gaps.
         """
-        from core.styles import build_banner_ad
+        from components.native_ad import (
+            NATIVE_MEDIUM,
+            NATIVE_SMALL,
+            pooled_native_ad,
+        )
 
         if state.is_premium or self.page.platform not in (
             ft.PagePlatform.ANDROID,
@@ -1673,7 +1677,9 @@ class ChatSession:
             pool = []
             self._ad_pool = pool
         while len(pool) <= slot:
-            pool.append(build_banner_ad(self.page))
+            index = len(pool)
+            size = NATIVE_MEDIUM if index % 2 == 0 else NATIVE_SMALL
+            pool.append(pooled_native_ad(f"chat-{index}", self.page, size))
         return pool[slot]
 
     def _render(self, force: bool = True) -> None:

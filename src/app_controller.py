@@ -674,12 +674,12 @@ class AppController:
         (the Reader) chain on top of this one instead of replacing it."""
 
         def _on_key(e) -> None:
-            if e.key == "Escape":
+            if e.key == ft.KeyboardKey.ESCAPE:
                 try:
                     self.page.pop_dialog()
                 except Exception:
                     pass
-            elif e.ctrl and str(e.key).lower() == "k":
+            elif e.ctrl and str(e.key).upper() == ft.KeyboardKey.K.value:
                 self.page.run_task(self._focus_home_search)
 
         self.page.on_keyboard_event = _on_key
@@ -1336,6 +1336,12 @@ class AppController:
                 logger.debug("assistant shutdown failed")
         if self.storage:
             self.storage.flush_now()
+        ad_service = getattr(self, "ad_service", None)
+        if ad_service is not None:
+            try:
+                ad_service.close()
+            except Exception:
+                logger.debug("ad service close failed")
         premium = getattr(self, "premium", None)
         if premium is not None:
             premium.shutdown()

@@ -93,10 +93,9 @@ def test_few_results_retry_with_every_provider_and_merge_deduped():
     assert len(fake.calls) == 2, "a 1-result pass must trigger exactly one retry"
     from ddgs.engines import ENGINES
 
-    expected = ",".join(p for p in sorted(ENGINES["text"]) if p != "brave")
+    expected = ",".join(sorted(ENGINES["text"]))
     assert fake.calls[0]["backend"] == expected, (
-        "auto skips Brave, whose ddgs 9.16.1 engine only returns relative "
-        "cloak links, so it cannot fill the page before other engines run"
+        "auto sends every active registry provider"
     )
     assert fake.calls[1]["backend"] == expected, (
         "the retry re-issues the same call with every usable registry provider"
@@ -166,6 +165,104 @@ def test_explicit_backend_outranks_the_retry():
     assert len(fake.calls) == 1, "the user's explicit source choice is honored"
     assert fake.calls[0]["backend"] == "duckduckgo"
     assert len(progress.results) == 1
+
+
+def test_explicit_backend_with_zero_results_switches_to_others():
+    _fresh_state()
+    from core.state import state
+
+    state.backend = "duckduckgo"
+    fake = _FakeDDGS(
+        [
+            [],
+            [{"title": "Recovered", "href": "https://b.example", "body": "y"}],
+        ]
+    )
+    progress = asyncio.run(_service(fake).search("text", "kiri labs", ui=False))
+
+    assert len(fake.calls) == 2, "zero usable results must switch backends"
+    assert fake.calls[0]["backend"] == "duckduckgo"
+    from ddgs.engines import ENGINES
+
+    assert fake.calls[1]["backend"] == ",".join(sorted(ENGINES["text"]))
+    assert [r.url for r in progress.results] == ["https://b.example"]
+
+
+def test_unavailable_category_backend_is_not_sent():
+    """A source valid in another category must not be sent to this one."""
+    _fresh_state()
+    from core.state import state
+
+    state.backend = "bing"  # images/news engine, not a text engine in 9.16.3
+    fake = _FakeDDGS(
+        [[{"title": "One", "href": "https://a.example", "body": "x"}]]
+    )
+    asyncio.run(_service(fake).search("text", "kiri labs", ui=False))
+
+    from ddgs.engines import ENGINES
+
+    assert fake.calls[0]["backend"] == ",".join(sorted(ENGINES["text"])), (
+        "an invalid category choice falls back to auto, never sent verbatim"
+    )
+
+
+def test_books_without_engine_skips_ddgs_and_uses_openlibrary(monkeypatch):
+    _fresh_state()
+    from core.state import SearchResult, state
+
+    class _BooksFake(_FakeDDGS):
+        def __init__(self):
+            super().__init__([])
+            self.books_calls = 0
+
+        def books(self, query, **params):
+            self.books_calls += 1
+            return []
+
+    fake = _BooksFake()
+    svc = _service(fake)
+
+    async def _fallback(query):
+        return [
+            SearchResult(
+                title="Book",
+                url="https://openlibrary.org/works/OL1W",
+                snippet="Author",
+                search_type="books",
+            )
+        ], None
+
+    monkeypatch.setattr(svc, "_openlibrary_book_fallback", _fallback)
+    state.max_results = 5
+    progress = asyncio.run(svc.search("books", "python", ui=False))
+
+    assert fake.books_calls == 0, "no active books engine: skip ddgs entirely"
+    assert progress.error is None
+    assert [r.title for r in progress.results] == ["Book"]
+
+
+def test_video_fallback_is_capped_to_max_results(monkeypatch):
+    _fresh_state()
+    from core.state import SearchResult, state
+    from services import search_service as mod
+
+    fake = _FakeDDGS([[]])
+
+    async def _fallback(query):
+        return [
+            SearchResult(
+                title=f"V{i}",
+                url=f"https://youtube.com/watch?v={i}",
+                snippet="",
+                search_type="videos",
+            )
+            for i in range(10)
+        ], None
+
+    monkeypatch.setattr(mod, "_youtube_video_fallback", _fallback)
+    state.max_results = 3
+    progress = asyncio.run(_service(fake).search("videos", "python", ui=False))
+    assert len(progress.results) == 3, "fallback output respects max_results"
 
 
 def test_retry_disabled_by_setting():

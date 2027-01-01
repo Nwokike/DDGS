@@ -489,8 +489,17 @@ def show_model_picker(page: ft.Page) -> None:
 
     search = ft.SearchBar(
         bar_hint_text="Filter models",
+        text_input_action=ft.TextInputAction.SEARCH,
         on_change=_apply_filter,
     )
+
+    async def _blur_search():
+        try:
+            await search.blur()
+        except Exception:
+            pass
+
+    search.on_submit = lambda e: page.run_task(_blur_search)
 
     dlg = ft.AlertDialog(
         title=ft.Text(_DIALOG_TITLE, font_family="Outfit"),

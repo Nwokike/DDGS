@@ -127,9 +127,12 @@ def _setting_row(
     return ui.setting_row(icon, title, subtitle, trailing, stacked=stacked)
 
 
-def build_ai_section(page: ft.Page, save_fn) -> ft.Container:
+def build_ai_section(
+    page: ft.Page, save_fn, *, narrow: bool | None = None
+) -> ft.Container:
     controller = getattr(page, "_ddgs_controller", None)
-    narrow = bool(page.width and page.width < 560)
+    if narrow is None:
+        narrow = bool(page.width and page.width < 560)
     cap = PREMIUM_DAILY_CREDITS if state.is_premium else DAILY_FREE_CREDITS
 
     def _save(key: str, value) -> None:
@@ -180,7 +183,8 @@ def build_ai_section(page: ft.Page, save_fn) -> ft.Container:
                 selected=[str(state.reasoning_effort or "auto")],
                 allow_multiple_selection=False,
                 on_change=lambda e: _save(
-                    "reasoning_effort", (e.control.selected or ["auto"])[0]
+                    "reasoning_effort",
+                    next(iter(e.control.selected or {"auto"}), "auto"),
                 ),
             ),
             stacked=True,

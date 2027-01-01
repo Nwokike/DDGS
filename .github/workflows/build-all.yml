@@ -274,7 +274,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
       - name: Pre-compile binary wheels (primp, ddgs)
         run: |
           mkdir -p ${{ github.workspace }}/wheels
@@ -315,8 +315,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/flutter
-          key: flutter-3.24.3-${{ runner.os }}-${{ hashFiles('uv.lock') }}
-          restore-keys: flutter-3.24.3-${{ runner.os }}-
+          key: flutter-3.50.4-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: flutter-3.50.4-${{ runner.os }}-
       - name: Cache flet templates
         uses: actions/cache@v4
         with:
@@ -332,7 +332,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
       - name: Pre-compile binary wheels (primp, ddgs)
         run: |
           mkdir -p ${{ github.workspace }}/wheels
@@ -382,6 +382,9 @@ jobs:
   build-windows:
     needs: [prepare-release]
     runs-on: windows-latest
+    env:
+      WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -403,49 +406,45 @@ jobs:
       - name: Build Windows Portable
         run: uv run flet build windows --yes --project ddgs --product "DDGS" --org ng.kiri --company "Kiri Research Labs" --build-version ${{ env.BUILD_VERSION }} --build-number ${{ env.BUILD_NUMBER }} -v
 
+      - name: Sign Windows binaries (optional)
+        if: ${{ env.WINDOWS_CERTIFICATE_BASE64 != '' }}
+        shell: pwsh
+        run: |
+          $certPath = Join-Path $env:RUNNER_TEMP "ddgs_windows_cert.pfx"
+          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env.WINDOWS_CERTIFICATE_BASE64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw "signtool.exe not found: install the Windows SDK" }
+          $unsigned = @(Get-ChildItem "build\windows" -Recurse -Include *.exe,*.dll,*.pyd | Where-Object { (Get-AuthenticodeSignature $_.FullName).Status -eq "NotSigned" })
+          for ($i = 0; $i -lt $unsigned.Count; $i += 50) {
+            $end = [Math]::Min($i + 49, $unsigned.Count - 1)
+            $files = @($unsigned[$i..$end] | ForEach-Object { $_.FullName })
+            & $signtool.FullName sign /fd SHA256 /f $certPath /p $env.WINDOWS_CERTIFICATE_PASSWORD /tr http://timestamp.digicert.com /td SHA256 @files
+            if ($LASTEXITCODE -ne 0) { throw "signtool failed for Windows binaries" }
+          }
+          Remove-Item $certPath -Force
+
       - name: Generate Icon for Installer
         run: |
           uv run python -c "from PIL import Image; Image.open('src/assets/icon.png').save('src/assets/icon.ico', format='ICO', sizes=[(256, 256)])"
 
       - name: Build Windows Installer (Inno Setup)
+        shell: pwsh
         run: |
-          $IssContent = @"
-          [Setup]
-          AppId={{C72B91A4-2849-4E62-8F91-92A83827C4E1}}
-          AppName=DDGS
-          AppVersion=${{ env.BUILD_VERSION }}
-          AppPublisher=Kiri Research Labs
-          AppPublisherURL=https://kiri.ng
-          AppSupportURL=https://kiri.ng/support
-          AppUpdatesURL=https://kiri.ng/updates
-          AppCopyright=Copyright (C) 2026 Kiri Research Labs
-          DefaultDirName={autopf}\DDGS
-          DefaultGroupName=DDGS
-          OutputDir=.\build\installer
-          OutputBaseFilename=DDGS
-          Compression=lzma2
-          SolidCompression=yes
-          WizardStyle=modern
-          ArchitecturesAllowed=x64
-          ArchitecturesInstallIn64BitMode=x64
-          PrivilegesRequired=lowest
-          SetupIconFile=.\src\assets\icon.ico
-          UninstallDisplayIcon={app}\ddgs.exe
-          CloseApplications=yes
-          AppMutex=DDGS_Mutex
-
-          [Files]
-          Source: "build\windows\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-
-          [Icons]
-          Name: "{group}\DDGS"; Filename: "{app}\ddgs.exe"
-          Name: "{autodesktop}\DDGS"; Filename: "{app}\ddgs.exe"; Tasks: desktopicon
-
-          [Tasks]
-          Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
-          "@
-          Set-Content -Path "installer.iss" -Value $IssContent -Encoding UTF8
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
+          $isccArgs = @("installer.iss")
+          $certPath = $null
+          if ($env.WINDOWS_CERTIFICATE_BASE64) {
+            $certPath = Join-Path $env:RUNNER_TEMP "ddgs_windows_cert.pfx"
+            [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env.WINDOWS_CERTIFICATE_BASE64))
+            $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+            if (-not $signtool) { throw "signtool.exe not found: install the Windows SDK" }
+            $signCmd = '"' + $signtool.FullName + '" sign /fd SHA256 /f "' + $certPath + '" /p "' + $env.WINDOWS_CERTIFICATE_PASSWORD + '" /tr http://timestamp.digicert.com /td SHA256 $f'
+            $isccArgs = @("/DSigned", "/Smysign=$signCmd", "installer.iss")
+          }
+          & $iscc @isccArgs
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+          if ($certPath -and (Test-Path $certPath)) { Remove-Item $certPath -Force }
 
       - name: Upload directly to GitHub Release
         if: github.event_name != 'pull_request'

@@ -720,16 +720,15 @@ def test_out_of_credits_still_records_the_question(monkeypatch):
 
 
 # ── the 60s gap is spent by impressions, not by attempts ────────────────
-def test_a_noop_interstitial_does_not_burn_the_gap(monkeypatch):
-    """A trigger that cannot even create an ad must leave the central gap
-    unspent, or one failure locks out the next real impression for 60s."""
-    import asyncio
-
+def _ad_service_stub(monkeypatch):
+    import flet as ft
     from core.state import state
     from services import ad_service as mod
 
+    monkeypatch.setattr(mod, "_HAS_ADS", True, raising=False)
+
     class Page:
-        platform = mod.ft.PagePlatform.ANDROID
+        platform = ft.PagePlatform.ANDROID
         web = False
 
         def __init__(self):
@@ -739,52 +738,54 @@ def test_a_noop_interstitial_does_not_burn_the_gap(monkeypatch):
             pass
 
     svc = mod.AdService(Page())
+    svc._can_request_ads = True
     state.is_premium = False
     state.last_interstitial_ts = 0.0
+    return svc, state
 
-    async def _fail_preload(on_close=None):
-        # The constructor failed: interstitial stays None, nothing queued.
-        pass
 
-    monkeypatch.setattr(svc, "preload_interstitial", _fail_preload)
+def test_a_noop_interstitial_does_not_burn_the_gap(monkeypatch):
+    """A trigger that cannot get a preloader must leave the central gap
+    unspent, or one failure locks out the next real impression for 60s."""
+    import asyncio
+
+    svc, state = _ad_service_stub(monkeypatch)
+    monkeypatch.setattr(svc, "_ensure_interstitial_preloader", lambda: None)
     shown = asyncio.run(svc.show_interstitial())
     assert shown is False, "a no-op must not report success"
     assert state.last_interstitial_ts == 0.0, "the gap must stay unspent"
 
 
-def test_a_queued_impression_stamps_the_gap_when_it_shows(monkeypatch):
+def test_an_impression_stamps_the_gap_when_it_shows(monkeypatch):
     import asyncio
 
-    from core.state import state
-    from services import ad_service as mod
+    svc, state = _ad_service_stub(monkeypatch)
 
-    class Page:
-        platform = mod.ft.PagePlatform.ANDROID
-        web = False
-
-        def __init__(self):
-            self.services = []
-
-        def run_task(self, *a, **k):
-            pass
-
-    class Ad:
+    class Preloader:
         async def show(self):
             pass
 
-    svc = mod.AdService(Page())
-    state.is_premium = False
-    state.last_interstitial_ts = 0.0
-
-    async def _queued_preload(on_close=None):
-        svc.interstitial = Ad()
-        svc._interstitial_loaded = True
-
-    monkeypatch.setattr(svc, "preload_interstitial", _queued_preload)
+    monkeypatch.setattr(
+        svc, "_ensure_interstitial_preloader", lambda: Preloader()
+    )
     assert asyncio.run(svc.show_interstitial()) is True
-    assert state.last_interstitial_ts == 0.0, "queueing is not an impression"
-    asyncio.run(svc._show_loaded())
     assert state.last_interstitial_ts > 0.0, "the fired impression stamps the gap"
+
+
+def test_a_failed_show_does_not_burn_the_gap(monkeypatch):
+    import asyncio
+
+    svc, state = _ad_service_stub(monkeypatch)
+
+    class Preloader:
+        async def show(self):
+            raise RuntimeError("no fill")
+
+    monkeypatch.setattr(
+        svc, "_ensure_interstitial_preloader", lambda: Preloader()
+    )
+    assert asyncio.run(svc.show_interstitial()) is False
+    assert state.last_interstitial_ts == 0.0, "a failed show never stamps the gap"
 
 
 # ── backend truth: what we offer and what we send must exist in ddgs ────

@@ -204,18 +204,79 @@ def test_chat_safearea_fills_the_view(tmp_path, monkeypatch):
     assert host.expand is True, "SafeArea must fill the View (LM Router rule)"
 
 
-def test_notice_and_banner_carry_no_bool_on_number_props():
-    from core.styles import build_banner_ad
+def test_notice_and_native_ad_carry_no_bool_on_number_props():
+    from components.native_ad import build_native_ad
+    from core.state import state
     from core.ui import notice
 
     class MobilePage:
         platform = ft.PagePlatform.ANDROID
         theme_mode = ft.ThemeMode.DARK
+        web = False
 
+    state.can_request_ads = True
+    state.is_premium = False
     _assert_no_bool_on_number(notice("receipt text", level="warning"))
     _assert_no_bool_on_number(
-        build_banner_ad(MobilePage(), unit_id="ca-app-pub-test/banner")
+        build_native_ad(MobilePage(), unit_id="ca-app-pub-test/native")
     )
+
+
+def test_segmented_button_set_selected_callback_is_safe():
+    """Flet 1.2 makes SegmentedButton.selected a set after user changes."""
+    from types import SimpleNamespace
+
+    from components.settings.sections_ai import build_ai_section
+
+    calls = []
+
+    class Controller:
+        billing = None
+
+        async def cancel_scheduled_scrape(self, url):
+            pass
+
+    class Page:
+        platform = ft.PagePlatform.ANDROID
+        width = 390
+        theme_mode = ft.ThemeMode.LIGHT
+        _ddgs_controller = Controller()
+
+        def run_task(self, handler, *a, **k):
+            calls.append((handler, a))
+
+        def show_dialog(self, dlg):
+            pass
+
+        def update(self):
+            pass
+
+    async def save(key, value):
+        pass
+
+    card = build_ai_section(Page(), save)
+
+    def walk(control):
+        yield control
+        for attr in ("content", "controls"):
+            kid = getattr(control, attr, None)
+            if isinstance(kid, list):
+                for item in kid:
+                    yield from walk(item)
+            elif kid is not None:
+                yield from walk(kid)
+
+    buttons = [c for c in walk(card) if isinstance(c, ft.SegmentedButton)]
+    depth = next(
+        b
+        for b in buttons
+        if {"auto", "low", "high"}
+        <= {getattr(seg, "value", None) for seg in b.segments}
+    )
+    depth.on_change(
+        SimpleNamespace(control=SimpleNamespace(selected={"high"}))
+    )
+    assert calls[-1] == (save, ("reasoning_effort", "high"))
 
 
 def test_page_run_task_rejects_a_sync_handler():

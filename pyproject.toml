@@ -5,9 +5,9 @@ description = "DDGS — Dux Distributed Global Search. Privacy-first metasearch 
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "ddgs>=9.16.1",
-    "flet>=1.1.4",
-    "flet-ads>=1.1.4",
+    "ddgs>=9.16.3",
+    "flet>=1.2.3",
+    "flet-ads>=1.2.3",
     # Directly imported by src/ (ai_service, license_service, update_service).
     # httpx is also a base flet dependency, so this pins the floor without
     # adding a family.
@@ -94,7 +94,7 @@ dev = [
     # flet otherwise pip-installs into the venv at runtime. Kept OUT of
     # [project].dependencies so `flet build` never resolves desktop packages
     # for Android. Exact pin: the extras must track the flet SDK version.
-    "flet[cli,desktop]==1.1.4",
+    "flet[cli,desktop]==1.2.3",
 ]
 
 [tool.uv]

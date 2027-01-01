@@ -9,15 +9,15 @@
 <h1 align="center">Search everything. Download anything.</h1>
 
 <p align="center">
-  Automated private search across 9 engines: download videos &amp; images,<br>
-  scrape any page as Markdown, HTML or text, and let the Assistant do the work.
+  Automated private search across DuckDuckGo, Yahoo, Startpage, Wikipedia and more:<br>
+  download videos &amp; images, scrape any page as Markdown, HTML or text, and let the Assistant do the work.
 </p>
 
 <p align="center">
   <a href="https://play.google.com/store/apps/details?id=ng.kiri.ddgs"><img src="https://img.shields.io/badge/Google_Play-3DDC84?style=for-the-badge&logo=google-play&logoColor=white" alt="Google Play Store" /></a>
   <a href="#download"><img src="https://img.shields.io/badge/Download_Windows_EXE-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows EXE" /></a>
   <a href="#download"><img src="https://img.shields.io/badge/Download_Linux_DEB-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux DEB" /></a>
-  <img src="https://img.shields.io/badge/Built_with-Flet_1.1.4-00B0FF?style=for-the-badge&logo=flutter&logoColor=white" alt="Flet 1.1.4" />
+  <img src="https://img.shields.io/badge/Built_with-Flet_1.2.3-00B0FF?style=for-the-badge&logo=flutter&logoColor=white" alt="Flet 1.2.3" />
   <img src="https://img.shields.io/badge/Python-3.14-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.14" />
 </p>
 
@@ -30,7 +30,7 @@
 | **Video downloads** | Per-video quality picker, live progress, cancel-safe. YouTube video and audio streams are fetched and merged in-app at every quality the video offers, from 144p up to 4K60/HDR when available (GitHub edition) |
 | **Image downloads** | One tap from any image result, filenames cleaned automatically |
 | **Any-format scraping** | Extract a page as Markdown, HTML, rich text, plain text or raw source and save it to a file |
-| **9 search engines** | DuckDuckGo, Brave, Yahoo, Startpage, Mojeek, Wikipedia, Grokipedia (web), Bing (images/news), Anna's Archive (books) |
+| **Live source routing** | Web: DuckDuckGo, Yahoo, Startpage, Wikipedia, Grokipedia. Images/news: Bing, DuckDuckGo, Yahoo. Books: OpenLibrary. Video search falls back to YouTube when the DDG engine is unavailable. Providers come from the live `ddgs` registry, so disabled upstream sources disappear automatically |
 | **Pro filters** | Video resolution/duration, 12 regions, safe search, time filters, up to 100 results |
 | **The Assistant** | An agent that searches, fetches, saves and schedules for you, with an approve gate before anything is written |
 | **Credits** | 50/day free, 500/day with Premium; a receipt on every answer; low balance never blocks work mid-turn |
@@ -62,6 +62,8 @@
 | 🐧 **Linux (Debian/Ubuntu)** | [![Linux DEB](https://img.shields.io/badge/Download_Linux_DEB-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/Nwokike/DDGS/releases/latest/download/DDGS.deb) | Ubuntu, Debian, Linux Mint, Pop!_OS |
 | 🎩 **Linux (Fedora/RHEL)** | [![Linux RPM](https://img.shields.io/badge/Download_Linux_RPM-E91E63?style=flat-square&logo=redhat&logoColor=white)](https://github.com/Nwokike/DDGS/releases/latest/download/DDGS.rpm) | Fedora, openSUSE, RHEL, CentOS |
 | 📦 **Linux (Universal)** | [![Linux TAR.GZ](https://img.shields.io/badge/Download_Linux_TAR.GZ-9C27B0?style=flat-square&logo=linux&logoColor=white)](https://github.com/Nwokike/DDGS/releases/latest/download/DDGS.tar.gz) | Portable archive for any distro |
+
+Windows builds are packaged with Inno Setup following Flet's recommended flow. The portable binaries, setup and uninstaller are code-signed only when the `WINDOWS_CERTIFICATE_BASE64` and `WINDOWS_CERTIFICATE_PASSWORD` secrets are configured. Flet does not sign Windows builds and there is no built-in MSI; an unsigned setup triggers Microsoft Defender SmartScreen warnings until a trusted code-signing certificate is used.
 
 #### Android builds (GitHub edition): per-architecture APKs
 
@@ -180,7 +182,7 @@ DDGS is a metasearch and content-extraction tool for public search engines and p
 ```bash
 uv sync --frozen     # install exactly what uv.lock pins (includes dev tools)
 uv run ruff check src tests
-uv run pytest -q     # 394 tests
+uv run pytest -q     # 412 tests
 uv run flet run      # desktop app
 ```
 
@@ -191,8 +193,8 @@ ever runs ahead of the app.
 
 | Layer | Technology |
 | :--- | :--- |
-| Frontend | Flet 1.1.4 (Flutter engine) |
-| Search core | `ddgs` 9.16.1 across 9 providers |
+| Frontend | Flet 1.2.3 (Flutter engine) |
+| Search core | `ddgs` 9.16.3 active registry providers + OpenLibrary/YouTube fallbacks |
 | HTTP | `primp` (Rust, HTTP/2 with browser emulation) |
 | Assistant | kani agent loop over the in-app Kiri router |
 | Media | primp downloads + mp4mux remux for YouTube streams |

@@ -11,7 +11,7 @@ import flet as ft
 
 from core import theme, tokens
 from core.state import state
-from core.styles import build_banner_ad
+from components.native_ad import NATIVE_MEDIUM, pooled_native_ad
 from core.theme import AppColors
 from core.utils import FetchNav, is_web_url, resolve_url, set_extract_format
 from core.snack import show_snack
@@ -160,7 +160,12 @@ def build_content_reader(
                 _prev_key_handler(e)
             except Exception:
                 pass
-        if e.key in ("Back", "Escape", "BrowserBack"):
+        if e.key in (
+            "Back",
+            "BrowserBack",
+            ft.KeyboardKey.BROWSER_BACK,
+            ft.KeyboardKey.ESCAPE,
+        ):
             _go_back()
 
     page.on_keyboard_event = _handle_keyboard
@@ -433,7 +438,17 @@ def build_content_reader(
     )
 
     body = ft.Column(
-        [loading_indicator, error_box, markdown_view, build_banner_ad(page)],
+        [
+            loading_indicator,
+            error_box,
+            markdown_view,
+            ft.Container(
+                content=pooled_native_ad("reader-inline", page, NATIVE_MEDIUM),
+                padding=ft.Padding(
+                    tokens.SPACE_LG, 0, tokens.SPACE_LG, tokens.SPACE_LG
+                ),
+            ),
+        ],
         spacing=0,
         expand=True,
         scroll=ft.ScrollMode.AUTO,

@@ -1,12 +1,18 @@
-"""AdMob service - banner and interstitial ads.
+"""AdMob service - consent, interstitial preloading and rewarded ads.
 
-Direct port of Sherlock's production AdService pattern.
-Uses test Ad IDs until Play Store launch.
+Flet 1.2 / flet-ads 1.2 gives each ad type its own lifecycle:
+
+* Interstitials are kept ready by ``AdPreloader`` (buffer of two), so a
+  natural break is filled without a manual single-use dance.
+* The wallet top-up uses a real ``RewardedAd`` and grants only when
+  ``on_reward`` fires - closing early grants nothing.
+* Native ads are built by ``components/native_ad.py`` directly in the app's
+  theme; this service owns the AdMob SDK services (consent, settings).
 """
 
 from __future__ import annotations
 
-import asyncio
+import inspect
 import logging
 import time
 from collections.abc import Callable
@@ -26,40 +32,70 @@ except ImportError:
 
 
 class AdService:
-    """Manages AdMob banner and interstitial ads."""
+    """Manages AdMob consent, interstitial preloading and rewarded ads."""
 
     MIN_INTERSTITIAL_GAP = 60.0  # seconds between interstitials (all call sites)
 
     USE_TEST_IDS = False  # Production AdMob IDs active
 
-    BANNER_ID_ANDROID_TEST = "ca-app-pub-3940256099942544/9214589741"
+    NATIVE_ID_ANDROID_TEST = "ca-app-pub-3940256099942544/2247696110"
     INTERSTITIAL_ID_ANDROID_TEST = "ca-app-pub-3940256099942544/1033173712"
+    REWARDED_ID_ANDROID_TEST = "ca-app-pub-3940256099942544/5224354917"
 
-    BANNER_ID_ANDROID_PROD = "ca-app-pub-5679949845754640/9885079510"
+    NATIVE_ID_ANDROID_PROD = "ca-app-pub-5679949845754640/6603711292"
     INTERSTITIAL_ID_ANDROID_PROD = "ca-app-pub-5679949845754640/5339329844"
+    REWARDED_ID_ANDROID_PROD = "ca-app-pub-5679949845754640/8156466119"
 
     def __init__(self, page: ft.Page):
         self.page = page
-        self.interstitial = None
-        self._interstitial_loaded = False
-        self._interstitial_shown = False
-        self._pending_interstitial = False
-        self._active_rewarded_ad = None
-        self._on_close: Callable | None = None
         self._can_request_ads: bool = True
         self._consent_manager = None
+        self._privacy_options_required = False
+
+        # Interstitial preloader state.
+        self._interstitial_preloader = None
+        self._interstitial_showing = False
+        self._interstitial_callback: Callable | None = None
+
+        # Rewarded ad state (one reusable RewardedAd service).
+        self._rewarded_ad = None
+        self._rewarded_loading = False
+        self._rewarded_loaded = False
+        self._rewarded_showing = False
+        self._rewarded_pending_show = False
+        self._rewarded_earned = False
+        self._rewarded_on_reward: Callable | None = None
+        self._rewarded_on_failure: Callable | None = None
 
     @property
-    def banner_id(self) -> str:
+    def can_request_ads(self) -> bool:
+        return self._can_request_ads
+
+    @property
+    def privacy_options_required(self) -> bool:
+        return self._privacy_options_required
+
+    @property
+    def native_id(self) -> str:
         if self.USE_TEST_IDS:
-            return self.BANNER_ID_ANDROID_TEST
-        return self.BANNER_ID_ANDROID_PROD
+            return self.NATIVE_ID_ANDROID_TEST
+        return self.NATIVE_ID_ANDROID_PROD
 
     @property
     def interstitial_id(self) -> str:
         if self.USE_TEST_IDS:
             return self.INTERSTITIAL_ID_ANDROID_TEST
         return self.INTERSTITIAL_ID_ANDROID_PROD
+
+    @property
+    def rewarded_id(self) -> str:
+        if self.USE_TEST_IDS:
+            return self.REWARDED_ID_ANDROID_TEST
+        return self.REWARDED_ID_ANDROID_PROD
+
+    @property
+    def _premium(self) -> bool:
+        return bool(getattr(state, "is_premium", False))
 
     def _is_mobile(self) -> bool:
         try:
@@ -74,249 +110,337 @@ class AdService:
         ):
             return False
 
+    def _can_show_ads(self) -> bool:
+        return bool(
+            _HAS_ADS
+            and self._is_mobile()
+            and not self._premium
+            and self._can_request_ads
+        )
+
+    def _set_can_request_ads(self, value: bool) -> None:
+        self._can_request_ads = bool(value)
+        try:
+            state.can_request_ads = bool(value)
+        except Exception:
+            pass
+
+    # ── Helpers ──────────────────────────────────────────────────────────────
+
+    def _add_service(self, service) -> None:
+        try:
+            if service not in self.page.services:
+                self.page.services.append(service)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _log_ad_error(kind: str, e) -> None:
+        message = getattr(e, "message", None) or getattr(e, "data", e)
+        logger.warning(
+            "%s error: %s (code=%s domain=%s)",
+            kind,
+            message,
+            getattr(e, "code", None),
+            getattr(e, "domain", None),
+        )
+
+    async def _run_callback(self, callback: Callable | None) -> None:
+        if callback is None:
+            return
+        try:
+            result = callback()
+            if inspect.isawaitable(result):
+                await result
+        except Exception:
+            logger.exception("Ad callback failed")
+
+    def _schedule_callback(self, callback: Callable | None) -> None:
+        if callback is None:
+            return
+        try:
+            self.page.run_task(self._run_callback, callback)
+        except Exception:
+            logger.debug("Could not schedule ad callback", exc_info=True)
+
     # ── Consent Management (UMP) ──────────────────────────────────────────────
 
     async def gather_consent(self):
         """Run UMP consent flow. Only shows UI in regulated regions (EEA/UK)."""
-        if state.is_premium or not _HAS_ADS or not self._is_mobile():
-            self._can_request_ads = True
+        if self._premium or not _HAS_ADS or not self._is_mobile():
+            self._set_can_request_ads(True)
             return
         try:
-            # Sherlock's production pattern: flet-ads auto-registers on
-            # construction, but a service whose refcount drops can be
-            # unregistered - keep it in page.services explicitly.
+            # Flet 1.2 auto-registers services, but keeping a strong reference
+            # on the page keeps the consent flow alive across garbage collection.
             self._consent_manager = fta.ConsentManager()
-            if self._consent_manager not in self.page.services:
-                self.page.services.append(self._consent_manager)
+            self._add_service(self._consent_manager)
             await self._consent_manager.request_consent_info_update()
             await self._consent_manager.load_and_show_consent_form_if_required()
-            self._can_request_ads = await self._consent_manager.can_request_ads()
+            self._set_can_request_ads(
+                await self._consent_manager.can_request_ads()
+            )
+            try:
+                status = await self._consent_manager.get_privacy_options_requirement_status()
+                self._privacy_options_required = (
+                    status == fta.PrivacyOptionsRequirementStatus.REQUIRED
+                )
+            except Exception as exc:
+                self._privacy_options_required = False
+                logger.debug("Privacy-options requirement probe failed: %s", exc)
         except Exception as e:
             logger.warning("UMP consent flow failed, defaulting to allow ads: %s", e)
-            self._can_request_ads = True
+            self._set_can_request_ads(True)
 
-    async def show_privacy_options(self):
-        """Show privacy options form if required by regulation (GDPR)."""
+    async def show_privacy_options(self) -> str:
+        """Show the privacy options form when regulation requires an entry point."""
         if not self._consent_manager:
-            return
+            return "no_manager"
         try:
             status = (
                 await self._consent_manager.get_privacy_options_requirement_status()
             )
-            if status == fta.PrivacyOptionsRequirementStatus.REQUIRED:
-                await self._consent_manager.show_privacy_options_form()
-                self._can_request_ads = await self._consent_manager.can_request_ads()
-        except Exception:
-            pass
-
-    # ── Ad Controls ───────────────────────────────────────────────────────────
-
-    def get_banner_ad(self) -> ft.Control:
-        """Return a banner ad control, or empty container on desktop."""
-        if (
-            state.is_premium
-            or not _HAS_ADS
-            or not self._is_mobile()
-        ):
-            return ft.Container(width=0, height=0)
+        except Exception as e:
+            logger.debug("Privacy options status check failed: %s", e)
+            return f"error:{e}"
+        if status != fta.PrivacyOptionsRequirementStatus.REQUIRED:
+            self._privacy_options_required = False
+            return "not_required"
         try:
-            ad = fta.BannerAd(
-                unit_id=self.banner_id,
-                width=320,
-                height=50,
-                on_error=lambda e: None,
+            await self._consent_manager.show_privacy_options_form()
+            self._set_can_request_ads(
+                await self._consent_manager.can_request_ads()
             )
-            return ft.Container(
-                content=ad,
-                width=320,
-                height=50,
-                alignment=ft.Alignment.CENTER,
+            return "form_shown"
+        except Exception as e:
+            logger.debug("Privacy options form failed to open: %s", e)
+            return f"error:{e}"
+
+    # ── Interstitial Ads ──────────────────────────────────────────────────────
+
+    def _ensure_interstitial_preloader(self):
+        if self._interstitial_preloader is not None:
+            return self._interstitial_preloader
+        if not self._can_show_ads():
+            return None
+        try:
+            preloader = fta.AdPreloader(
+                unit_id=self.interstitial_id,
+                ad_format=fta.PreloadAdFormat.INTERSTITIAL,
+                buffer_size=2,
+                on_error=lambda e: self._log_ad_error("InterstitialAd", e),
+                on_exhausted=lambda e: logger.debug(
+                    "Interstitial preloader buffer exhausted"
+                ),
+                on_close=self._handle_interstitial_close,
             )
-        except (
-            ValueError,
-            TypeError,
-            OSError,
-            RuntimeError,
-            ConnectionError,
-            ImportError,
-        ):
-            return ft.Container(width=0, height=0)
+            self._add_service(preloader)
+            self._interstitial_preloader = preloader
+            return preloader
+        except Exception as e:
+            logger.warning("Failed to create interstitial preloader: %s", e)
+            return None
 
     async def preload_interstitial(self, on_close: Callable | None = None):
-        """Create and load a fresh interstitial (single-use in flet-ads 1.0)."""
-        self._on_close = on_close
-        if (
-            state.is_premium
-            or not _HAS_ADS
-            or not self._is_mobile()
-        ):
+        """Ensure the interstitial preloader exists (idempotent)."""
+        if not self._can_show_ads():
             return
-        try:
-            self._interstitial_loaded = False
-            self._interstitial_shown = False
-            self.interstitial = fta.InterstitialAd(
-                unit_id=self.interstitial_id,
-                on_load=self._handle_loaded,
-                on_error=self._handle_error,
-                on_close=self._handle_close,
-            )
-            if self.interstitial not in self.page.services:
-                self.page.services.append(self.interstitial)
-        except (
-            ValueError,
-            TypeError,
-            OSError,
-            RuntimeError,
-            ConnectionError,
-            ImportError,
-        ):
-            self.interstitial = None
+        if on_close is not None:
+            self._interstitial_callback = on_close
+        self._ensure_interstitial_preloader()
 
-    def _handle_loaded(self, e):
-        self._interstitial_loaded = True
-        if self._pending_interstitial:
-            self._pending_interstitial = False
-            self.page.run_task(self._show_loaded)
+    def _handle_interstitial_close(self, e=None) -> None:
+        self._interstitial_showing = False
+        cb = self._interstitial_callback
+        self._interstitial_callback = None
+        self._schedule_callback(cb)
 
-    def _handle_error(self, e):
-        logger.error("InterstitialAd error: %s", getattr(e, "data", e))
-        self.interstitial = None
-        self._interstitial_loaded = False
-        # Nothing will show: let the next trigger queue a fresh load
-        # instead of returning "queued" forever.
-        self._pending_interstitial = False
+    async def show_interstitial(self, on_close: Callable | None = None) -> bool:
+        """Show a preloaded interstitial, respecting the global 60s gap.
 
-    async def _show_loaded(self):
-        if self.interstitial is None or self._interstitial_shown:
-            return
-        try:
-            await self.interstitial.show()
-            self._interstitial_shown = True
-            # The queued impression fired: this is when the gap is spent.
-            state.last_interstitial_ts = time.time()
-        except (
-            ValueError,
-            TypeError,
-            OSError,
-            RuntimeError,
-            ConnectionError,
-            ImportError,
-        ) as exc:
-            logger.warning("Interstitial show-on-load failed: %s", exc)
-            self.interstitial = None
-            self._interstitial_loaded = False
-
-    async def _handle_close(self, e):
-        self._interstitial_shown = False
-        if self._on_close:
-            if asyncio.iscoroutinefunction(self._on_close):
-                await self._on_close()
-            else:
-                self._on_close()
-        await self.preload_interstitial(on_close=self._on_close)
-
-    async def show_interstitial(self) -> bool:
-        """Show the preloaded interstitial; load a fresh one if none is ready.
-
-        InterstitialAd is single-use in flet-ads 1.0, so shown or failed
-        instances are replaced. Returns True when an ad is shown or queued to
-        show as soon as it finishes loading.
+        If an ad cannot be shown (desktop/web, premium, no fill, gap active),
+        ``on_close`` - when given - runs immediately, so gated actions never
+        silently do nothing.
         """
-        if (
-            state.is_premium
-            or not _HAS_ADS
-            or not self._is_mobile()
-        ):
+        if not self._can_show_ads():
+            await self._run_callback(on_close)
             return False
         now = time.time()
         if now - state.last_interstitial_ts < self.MIN_INTERSTITIAL_GAP:
+            await self._run_callback(on_close)
             return False
-        ad = self.interstitial
-        if (
-            ad is not None
-            and self._interstitial_loaded
-            and not self._interstitial_shown
-        ):
+        preloader = self._ensure_interstitial_preloader()
+        if preloader is None:
+            await self._run_callback(on_close)
+            return False
+        self._interstitial_callback = on_close
+        try:
+            await preloader.show()
+        except Exception as exc:
+            logger.debug("Interstitial show failed: %s", exc)
+            cb = self._interstitial_callback
+            self._interstitial_callback = None
+            await self._run_callback(cb)
+            return False
+        self._interstitial_showing = True
+        # The gap is spent only by an impression that really fired.
+        state.last_interstitial_ts = now
+        return True
+
+    # ── Rewarded Ad (wallet credits) ──────────────────────────────────────────
+
+    def _ensure_rewarded_ad(self):
+        if self._rewarded_ad is not None:
+            return self._rewarded_ad
+        if not self._can_show_ads():
+            return None
+        try:
+            ad = fta.RewardedAd(
+                unit_id=self.rewarded_id,
+                on_load=lambda e: self.page.run_task(self._handle_rewarded_loaded),
+                on_error=lambda e: self.page.run_task(
+                    self._handle_rewarded_error, e
+                ),
+                on_reward=lambda e: self.page.run_task(
+                    self._handle_rewarded_reward, e
+                ),
+                on_close=lambda e: self.page.run_task(self._handle_rewarded_close),
+            )
+            self._add_service(ad)
+            self._rewarded_ad = ad
+            # A new FullScreenAd service starts loading its first ad on mount.
+            self._rewarded_loading = True
+            return ad
+        except Exception as e:
+            logger.warning("Failed to create RewardedAd: %s", e)
+            return None
+
+    async def show_rewarded_ad(
+        self,
+        on_reward: Callable,
+        on_failure: Callable | None = None,
+    ) -> bool:
+        """Request the wallet's rewarded ad.
+
+        Returns True when the ad is shown or queued to show on load. The
+        reward callback runs only from ``RewardedAd.on_reward``; closing the
+        ad early calls ``on_failure`` (when supplied) and grants nothing.
+        """
+        if not self._can_show_ads():
+            logger.info("No rewarded ad available - granting nothing")
+            return False
+        if self._rewarded_showing or self._rewarded_pending_show:
+            return False
+        self._rewarded_on_reward = on_reward
+        self._rewarded_on_failure = on_failure
+        self._rewarded_earned = False
+        ad = self._ensure_rewarded_ad()
+        if ad is None:
+            self._clear_rewarded_callbacks()
+            return False
+        if self._rewarded_loaded and not self._rewarded_loading:
             try:
                 await ad.show()
-                self._interstitial_shown = True
-                # The gap is spent only by an impression that really fired.
-                state.last_interstitial_ts = now
-                await self.preload_interstitial(self._on_close)
-                return True
-            except (
-                ValueError,
-                TypeError,
-                OSError,
-                RuntimeError,
-                ConnectionError,
-                ImportError,
-            ):
-                self.interstitial = None
-                self._interstitial_loaded = False
-        if self._pending_interstitial:
-            # Already queued by an earlier trigger; its show stamps the gap.
+            except Exception as exc:
+                logger.warning("RewardedAd show failed: %s", exc)
+                self._rewarded_loaded = False
+                await self._fail_rewarded()
+                return False
+            self._rewarded_loaded = False
+            self._rewarded_showing = True
             return True
-        # Queue a fresh load: it shows automatically once loaded, and
-        # _show_loaded stamps the gap then. A load that cannot even start
-        # leaves the gap unspent - a no-op must not lock out a real ad.
-        self._pending_interstitial = True
-        if self.interstitial is None:
-            await self.preload_interstitial(self._on_close)
-            if self.interstitial is None:
-                self._pending_interstitial = False
+        self._rewarded_pending_show = True
+        if not self._rewarded_loading:
+            self._rewarded_loading = True
+            try:
+                await ad.load()
+            except Exception as exc:
+                logger.warning("RewardedAd load request failed: %s", exc)
+                self._rewarded_loading = False
+                self._rewarded_pending_show = False
+                await self._fail_rewarded()
                 return False
         return True
 
-    async def show_rewarded_interstitial(self, on_close: Callable) -> bool:
-        """Show a rewarded interstitial ad, triggering on_close when closed.
+    def _clear_rewarded_callbacks(self) -> None:
+        self._rewarded_on_reward = None
+        self._rewarded_on_failure = None
 
-        Returns False when no ad could be shown, and grants nothing in that
-        case. It used to call `on_close` anyway - for premium users, when
-        flet_ads is missing, and on mobile web where `_is_mobile()` is
-        False - so credits were handed out for an impression nobody saw:
-        two every 30 seconds against a 200/day cap, with the cooldown held
-        only in memory and cleared by a relaunch. A reward has to be paid
-        for by an ad that actually closed.
-        """
-        if state.is_premium or not _HAS_ADS or not self._is_mobile():
-            logger.info("No rewarded ad available - granting nothing")
-            return False
+    async def _fail_rewarded(self) -> None:
+        self._rewarded_pending_show = False
+        self._rewarded_showing = False
+        cb = self._rewarded_on_failure
+        self._clear_rewarded_callbacks()
+        await self._run_callback(cb)
 
+    async def _handle_rewarded_loaded(self) -> None:
+        self._rewarded_loading = False
+        self._rewarded_loaded = True
+        if not self._rewarded_pending_show or self._rewarded_ad is None:
+            return
+        self._rewarded_pending_show = False
         try:
+            await self._rewarded_ad.show()
+        except Exception as exc:
+            logger.warning("RewardedAd show-on-load failed: %s", exc)
+            self._rewarded_loaded = False
+            await self._fail_rewarded()
+            return
+        self._rewarded_loaded = False
+        self._rewarded_showing = True
 
-            async def _show(e):
-                await e.control.show()
+    async def _handle_rewarded_reward(self, e=None) -> None:
+        if self._rewarded_earned:
+            return
+        self._rewarded_earned = True
+        cb = self._rewarded_on_reward
+        self._rewarded_on_reward = None
+        self._rewarded_on_failure = None
+        await self._run_callback(cb)
 
-            async def _close(e):
-                self._active_rewarded_ad = None
-                if asyncio.iscoroutinefunction(on_close):
-                    await on_close()
-                else:
-                    on_close()
+    async def _handle_rewarded_error(self, e) -> None:
+        self._log_ad_error("RewardedAd", e)
+        self._rewarded_loading = False
+        self._rewarded_loaded = False
+        if self._rewarded_pending_show or self._rewarded_showing:
+            await self._fail_rewarded()
 
-            self._active_rewarded_ad = fta.InterstitialAd(
-                unit_id=self.interstitial_id,
-                on_load=lambda e: self.page.run_task(_show, e),
-                on_close=lambda e: self.page.run_task(_close, e),
-                on_error=lambda e: logger.error(
-                    "Rewarded Interstitial error: %s", e.data
-                ),
-            )
-            if self._active_rewarded_ad not in self.page.services:
-                self.page.services.append(self._active_rewarded_ad)
-            return True
-        except (
-            ValueError,
-            TypeError,
-            OSError,
-            RuntimeError,
-            ConnectionError,
-            ImportError,
+    async def _handle_rewarded_close(self) -> None:
+        was_showing = self._rewarded_showing
+        earned = self._rewarded_earned
+        self._rewarded_showing = False
+        self._rewarded_pending_show = False
+        self._rewarded_loaded = False
+        self._rewarded_earned = False
+        if was_showing and not earned:
+            # Closed before the reward was earned: unlock the wallet button
+            # again without granting credits.
+            await self._fail_rewarded()
+        else:
+            self._clear_rewarded_callbacks()
+
+    # ── Teardown ──────────────────────────────────────────────────────────────
+
+    def close(self) -> None:
+        """Release SDK services and pooled native ads on app exit."""
+        for service in (
+            self._interstitial_preloader,
+            self._rewarded_ad,
+            self._consent_manager,
         ):
-            logger.exception("Failed to trigger rewarded interstitial")
-            if asyncio.iscoroutinefunction(on_close):
-                await on_close()
-            else:
-                on_close()
-            return False
+            if service is not None:
+                try:
+                    if service in self.page.services:
+                        self.page.services.remove(service)
+                except Exception:
+                    pass
+        self._interstitial_preloader = None
+        self._rewarded_ad = None
+        self._consent_manager = None
+        self._clear_rewarded_callbacks()
+        try:
+            from components.native_ad import clear_native_ad_pool
+
+            clear_native_ad_pool()
+        except Exception:
+            pass

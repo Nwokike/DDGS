@@ -47,19 +47,8 @@ def _registry_providers(search_type: str) -> list[str]:
 
 
 def _usable_providers(search_type: str) -> list[str]:
-    """Registry providers that return usable absolute URLs.
-
-    ddgs 9.16.1's Brave engine now returns relative /go/v1 URL-cloak
-    links. Those cannot be opened or extracted, and when Brave reaches
-    max_results ddgs stops before the other engines run - so default
-    searches and the provider retry skip Brave until the upstream engine
-    parses real destination URLs again. An explicit Brave choice from the
-    source picker is still honored.
-    """
-    providers = _registry_providers(search_type)
-    if search_type == "text":
-        return [provider for provider in providers if provider != "brave"]
-    return providers
+    """Active providers for one category; ddgs's registry owns availability."""
+    return _registry_providers(search_type)
 
 
 def _primp_client_kwargs(timeout: float) -> dict[str, Any]:
@@ -298,6 +287,7 @@ class SearchService:
             if state.timelimit:
                 params["timelimit"] = state.timelimit
 
+            providers = _usable_providers(search_type)
             explicit_backend = False
             if state.backend and state.backend != "auto":
                 # Only send engines this category actually ships: ddgs
@@ -310,20 +300,25 @@ class SearchService:
                     from ddgs.engines import ENGINES
 
                     available = ENGINES.get(search_type, {})
-                    wanted = [b.strip() for b in state.backend.split(",") if b.strip()]
-                    valid = [b for b in wanted if b in available]
+                    verified = True
                 except Exception:
-                    valid = []  # cannot verify: send what was chosen
-                if not valid:
-                    valid = [b.strip() for b in state.backend.split(",") if b.strip()]
+                    available = {}
+                    verified = False
+                wanted = [b.strip() for b in state.backend.split(",") if b.strip()]
+                valid = [
+                    b for b in wanted if not verified or b in available
+                ]
                 if valid:
                     params["backend"] = ",".join(valid)
                     explicit_backend = True
+                else:
+                    logger.info(
+                        f"[{LOG_TAG}] Stored backend {state.backend!r} is "
+                        f"unavailable for {search_type}; switching to auto"
+                    )
+                    if providers:
+                        params["backend"] = ",".join(providers)
             else:
-                # Auto: skip engines that can only produce unusable URLs
-                # for this category (currently Brave's relative cloak
-                # links), so ddgs does not stop early on them.
-                providers = _usable_providers(search_type)
                 if providers:
                     params["backend"] = ",".join(providers)
 
@@ -349,27 +344,36 @@ class SearchService:
             call_start = time.perf_counter()
             raw = []
             primary_err: Exception | None = None
-            try:
-                raw = await asyncio.to_thread(lambda: list(method(**params)))
-                call_elapsed = time.perf_counter() - call_start
+            if not providers and not explicit_backend:
+                # No active ddgs engine for this category (books in 9.16.3):
+                # go straight to the app's own backend instead of calling a
+                # category the library no longer has (upstream KeyError).
                 logger.info(
-                    f"[{LOG_TAG}] DDGS.{search_type} → {len(raw)} results in {call_elapsed:.3f}s"
+                    f"[{LOG_TAG}] No active ddgs providers for {search_type}; "
+                    "using the built-in fallback"
                 )
-                log_ddgs_call(search_type, query, params, result_count=len(raw))
-            except Exception as e:
-                call_elapsed = time.perf_counter() - call_start
-                log_ddgs_call(search_type, query, params, error=e)
-                if search_type not in ("videos", "books"):
-                    err_str = str(e).lower()
-                    if "no results found" in err_str or "connecterror" in err_str:
-                        raw = []
+            else:
+                try:
+                    raw = await asyncio.to_thread(lambda: list(method(**params)))
+                    call_elapsed = time.perf_counter() - call_start
+                    logger.info(
+                        f"[{LOG_TAG}] DDGS.{search_type} → {len(raw)} results in {call_elapsed:.3f}s"
+                    )
+                    log_ddgs_call(search_type, query, params, result_count=len(raw))
+                except Exception as e:
+                    call_elapsed = time.perf_counter() - call_start
+                    log_ddgs_call(search_type, query, params, error=e)
+                    if search_type not in ("videos", "books"):
+                        err_str = str(e).lower()
+                        if "no results found" in err_str or "connecterror" in err_str:
+                            raw = []
+                        else:
+                            raise
                     else:
-                        raise
-                else:
-                    # videos/books fall through to their engine fallback below;
-                    # remember the primary error so we can surface a real
-                    # offline/server error if the fallback also fails.
-                    primary_err = e
+                        # videos/books fall through to their engine fallback below;
+                        # remember the primary error so we can surface a real
+                        # offline/server error if the fallback also fails.
+                        primary_err = e
 
             parsed = []
             if raw:
@@ -391,13 +395,15 @@ class SearchService:
                             logger.debug(f"Progress callback error: {ex}")
                     if self._is_cancelled:
                         break
-            elif search_type == "videos":
+
+            max_results = int(params.get("max_results") or 20)
+            if not parsed and search_type == "videos":
                 logger.info(
                     f"[{LOG_TAG}] DDGS.videos returned 0 results/rate-limited; attempting YouTube InnerTube fallback"
                 )
                 yt_results, yt_err = await _youtube_video_fallback(query)
                 if yt_results:
-                    parsed = yt_results
+                    parsed = yt_results[:max_results]
                     logger.info(
                         f"[{LOG_TAG}] YouTube InnerTube fallback → {len(parsed)} results"
                     )
@@ -405,13 +411,13 @@ class SearchService:
                     self._surface_fallback_failure(
                         progress, search_type, primary_err, yt_err
                     )
-            elif search_type == "books":
+            elif not parsed and search_type == "books":
                 logger.info(
-                    f"[{LOG_TAG}] DDGS.books returned 0 results; attempting OpenLibrary fallback"
+                    f"[{LOG_TAG}] No ddgs books results; attempting OpenLibrary fallback"
                 )
                 book_results, ol_err = await self._openlibrary_book_fallback(query)
                 if book_results:
-                    parsed = book_results
+                    parsed = book_results[:max_results]
                     logger.info(
                         f"[{LOG_TAG}] OpenLibrary fallback → {len(parsed)} results"
                     )
@@ -426,20 +432,20 @@ class SearchService:
             # the user sees 0 results, and only a second pass can recover.
             # Re-issue the SAME ddgs call once with every usable provider
             # (no search logic of our own - a second chance for the
-            # challenged engines), then merge deduped by URL. Skipped when
-            # the user picked a specific source: their explicit choice
-            # outranks the fallback. Exposed as a setting.
+            # challenged engines), then merge deduped by URL. An explicit
+            # source that returned usable results is honored; only zero
+            # usable results trigger the switch to the other providers.
             retry_min = getattr(state, "search_retry_min", 4) or 4
             if (
                 not self._is_cancelled
                 and getattr(state, "search_retry_enabled", True)
                 and len(parsed) < retry_min
-                and not explicit_backend
+                and (not explicit_backend or not parsed)
             ):
-                providers = _usable_providers(search_type)
-                if len(providers) > 1:
+                retry_providers = _usable_providers(search_type)
+                if len(retry_providers) > 1:
                     retry_params = dict(params)
-                    retry_params["backend"] = ",".join(providers)
+                    retry_params["backend"] = ",".join(retry_providers)
                     logger.info(
                         f"[{LOG_TAG}] {len(parsed)} results; "
                         "retrying once with every provider"

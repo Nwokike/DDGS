@@ -30,7 +30,7 @@ from core.constants import (
     VIDEO_LICENSE_OPTIONS,
     VIDEO_RESOLUTION_OPTIONS,
 )
-from core.styles import build_banner_ad
+from components.native_ad import NATIVE_MEDIUM, NATIVE_SMALL, pooled_native_ad
 from core.theme import AppColors
 from core.utils import logger
 
@@ -361,6 +361,14 @@ def HomeScreen() -> Control:
 
     # ── Search logic ──
 
+    async def _blur_search():
+        bar = getattr(_get_page(), "_ddgs_search_bar", None)
+        if bar is not None:
+            try:
+                await bar.blur()
+            except Exception:
+                pass
+
     def _on_search(e=None):
         query = search_query.strip() if search_query else ""
         if not query:
@@ -368,6 +376,10 @@ def HomeScreen() -> Control:
         state.current_query = query
         state.default_tab = active_tab
         _get_page().run_task(controller.start_search, query, active_tab)
+        try:
+            _get_page().run_task(_blur_search)
+        except Exception:
+            pass
 
     def _on_paste(e):
         async def _paste():
@@ -595,6 +607,7 @@ def HomeScreen() -> Control:
                             ),
                         ),
                         full_screen=True,
+                        text_input_action=ft.TextInputAction.SEARCH,
                         on_submit=lambda e: _on_search(),
                         on_change=lambda e: set_search_query(e.control.value),
                         autofocus=False,
@@ -730,12 +743,13 @@ def HomeScreen() -> Control:
                 if recent_rows
                 else []
             ),
-            # Banner ad (after category chips). Vertical rhythm only: the
-            # horizontal SPACE_LG inset used to break full width (Sherlock
-            # calls the banner bare and lets the glass stretch).
+            # In-scroll native ad (after category chips): first of the
+            # alternating Medium -> Small sequence, aligned with the cards.
             ft.Container(
-                content=build_banner_ad(_get_page()),
-                padding=ft.Padding(0, tokens.SPACE_SM, 0, 0),
+                content=pooled_native_ad("home-1", _get_page(), NATIVE_MEDIUM),
+                padding=ft.Padding(
+                    tokens.SPACE_LG, tokens.SPACE_SM, tokens.SPACE_LG, 0
+                ),
             ),
             # What DDGS Can Do (condensed - 3 features)
             ft.Container(
@@ -778,11 +792,12 @@ def HomeScreen() -> Control:
                     tokens.SPACE_LG, 0, tokens.SPACE_LG, tokens.SPACE_LG
                 ),
             ),
-            # Banner ad (after features). Vertical rhythm only: no
-            # horizontal inset, the glass must reach both edges.
+            # In-scroll native ad (after features): alternates to Small.
             ft.Container(
-                content=build_banner_ad(_get_page()),
-                padding=ft.Padding(0, 0, 0, tokens.SPACE_SM),
+                content=pooled_native_ad("home-2", _get_page(), NATIVE_SMALL),
+                padding=ft.Padding(
+                    tokens.SPACE_LG, 0, tokens.SPACE_LG, tokens.SPACE_SM
+                ),
             ),
             # How It Works (3 steps)
             ft.Container(

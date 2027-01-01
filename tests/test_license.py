@@ -334,8 +334,8 @@ def test_play_build_never_offers_a_purchase_control(monkeypatch):
 
     # Layer 1: the settings screen never renders the card on play.
     screen_source = (SRC / "screens" / "settings_screen.py").read_text(encoding="utf-8")
-    assert 'if CHANNEL == "play" else [build_premium_section(page)]' in (
-        screen_source
+    assert 'if CHANNEL == "play"' in screen_source and (
+        "build_premium_section(page, narrow=narrow)" in screen_source
     ), "settings_screen must skip the whole premium card on the play channel"
 
     # Layer 2: the card itself, built against a play-channel service.

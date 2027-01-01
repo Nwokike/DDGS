@@ -370,6 +370,7 @@ def test_a_superseded_search_does_not_overwrite_the_new_one():
 def test_premium_user_gets_no_ads(monkeypatch):
     import flet as ft
 
+    from components.native_ad import build_native_ad
     from core.state import state
     from services import ad_service as ads
 
@@ -378,21 +379,23 @@ def test_premium_user_gets_no_ads(monkeypatch):
     class Page:
         platform = ft.PagePlatform.ANDROID
         web = False
+        theme_mode = ft.ThemeMode.DARK
 
         def __init__(self):
             self.services = []
 
     svc = ads.AdService(Page())
     svc._can_request_ads = True
+    state.can_request_ads = True
 
     state.is_premium = True
-    banner = svc.get_banner_ad()
-    assert banner.width == 0, "a premium user must not get a banner"
+    banner = build_native_ad(Page(), unit_id="ca-app-pub-test/native")
+    assert banner.width == 0, "a premium user must not get a native ad"
     assert asyncio.run(svc.show_interstitial()) is False
 
     state.is_premium = False
-    banner = svc.get_banner_ad()
-    assert banner.width != 0, "a free user on Android gets a banner"
+    native = build_native_ad(Page(), unit_id="ca-app-pub-test/native")
+    assert isinstance(native, ft.Row), "a free user on Android gets a native ad"
 
 
 def test_interstitial_honours_the_gap(monkeypatch):
@@ -414,6 +417,9 @@ def test_interstitial_honours_the_gap(monkeypatch):
         def __init__(self):
             self.services = []
 
+        def run_task(self, *a, **k):
+            pass
+
     svc = ads.AdService(Page())
     svc._can_request_ads = True
     state.is_premium = False
@@ -426,41 +432,54 @@ def test_interstitial_honours_the_gap(monkeypatch):
         "a refused call must not extend the cooldown"
     )
 
-    # Past the gap the trigger is admitted; queueing is not an impression,
-    # so the old stamp stays until _show_loaded fires.
+    # Past the gap the trigger is admitted; a missing preloader is not an
+    # impression, so the old stamp stays.
     admitted = time_mod.time() - ads.AdService.MIN_INTERSTITIAL_GAP - 1
     state.last_interstitial_ts = admitted
-
-    async def _queued(on_close=None):
-        pass  # interstitial stays None: the queue path creates it
-
-    monkeypatch.setattr(svc, "preload_interstitial", _queued)
+    monkeypatch.setattr(svc, "_ensure_interstitial_preloader", lambda: None)
     assert asyncio.run(svc.show_interstitial()) is False, (
-        "a preload that creates nothing reports failure"
+        "a preloader that creates nothing reports failure"
     )
     assert state.last_interstitial_ts == admitted, "no impression, no stamp"
+
+    class Preloader:
+        async def show(self):
+            pass
+
+    monkeypatch.setattr(
+        svc, "_ensure_interstitial_preloader", lambda: Preloader()
+    )
+    assert asyncio.run(svc.show_interstitial()) is True
+    assert state.last_interstitial_ts > admitted, (
+        "a real impression stamps the gap"
+    )
 
 
 def test_desktop_gets_no_ads(monkeypatch):
     import flet as ft
 
+    from components.native_ad import build_native_ad
     from core.state import state
     from services import ad_service as ads
 
     monkeypatch.setattr(ads, "_HAS_ADS", True, raising=False)
     state.is_premium = False
-    state._can_request_ads = True if hasattr(state, "_can_request_ads") else None
+    state.can_request_ads = True
 
     class Page:
         platform = ft.PagePlatform.WINDOWS
         web = False
+        theme_mode = ft.ThemeMode.DARK
 
         def __init__(self):
             self.services = []
 
+    assert build_native_ad(
+        Page(), unit_id="ca-app-pub-test/native"
+    ).width == 0, "no ads outside mobile"
     svc = ads.AdService(Page())
     svc._can_request_ads = True
-    assert svc.get_banner_ad().width == 0, "no ads outside mobile"
+    assert asyncio.run(svc.show_interstitial()) is False
 
 
 # ── nothing ships without the tests running first ────────────────────────
