@@ -236,6 +236,7 @@ class AppController:
         elif not was_online and state.is_online:
             logger.info("Connectivity restored")
             self.page.run_task(self.show_snack, "You're back online.", "info")
+            self.page.run_task(self.check_for_updates)
 
     async def _load_license_prices(self) -> None:
         """Fill state.license_prices from the Worker's catalog.
@@ -306,6 +307,7 @@ class AppController:
         self._router_wakeup.set()
         if e.state not in (ft.AppLifecycleState.RESUME, ft.AppLifecycleState.SHOW):
             return
+        self.page.run_task(self.check_for_updates)
         try:
             result = await self.connectivity.get_connectivity()
             state.is_online = ft.ConnectivityType.NONE not in result
