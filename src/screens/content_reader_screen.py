@@ -11,7 +11,7 @@ import flet as ft
 
 from core import theme, tokens
 from core.state import state
-from components.native_ad import NATIVE_MEDIUM, pooled_native_ad
+from components.reader_content import build_content_with_ads
 from core.theme import AppColors
 from core.utils import FetchNav, is_web_url, resolve_url, set_extract_format
 from core.snack import show_snack
@@ -54,7 +54,7 @@ def build_content_reader(
     _error = None
 
     # UI references
-    content_text = ft.Ref[ft.Markdown]()
+    content_col = ft.Ref[ft.Column]()
     loading_col = ft.Ref[ft.Container]()
     error_col = ft.Ref[ft.Container]()
     url_text = ft.Ref[ft.Text]()
@@ -126,23 +126,28 @@ def build_content_reader(
                 loading_col.current.visible = True
             if error_col.current:
                 error_col.current.visible = False
-            if content_text.current:
-                content_text.current.visible = False
+            if content_col.current:
+                content_col.current.visible = False
         elif _error:
             if loading_col.current:
                 loading_col.current.visible = False
             if error_col.current:
                 error_col.current.visible = True
-            if content_text.current:
-                content_text.current.visible = False
+            if content_col.current:
+                content_col.current.visible = False
         elif _current_content:
             if loading_col.current:
                 loading_col.current.visible = False
             if error_col.current:
                 error_col.current.visible = False
-            if content_text.current:
-                content_text.current.value = str(_current_content)
-                content_text.current.visible = True
+            if content_col.current:
+                content_col.current.controls = build_content_with_ads(
+                    page,
+                    _current_content,
+                    slot_prefix="reader-inline",
+                    on_tap_link=_on_link_tap,
+                )
+                content_col.current.visible = True
 
         try:
             page.update()
@@ -414,41 +419,26 @@ def build_content_reader(
         visible=bool(_error),
     )
 
-    # Content
-    markdown_view = ft.Container(
-        content=ft.Markdown(
-            ref=content_text,
-            value=str(_current_content) if _current_content else "",
-            selectable=True,
-            extension_set="gitHubWeb",
-            # Plan D7: code fences in scraped pages now carry a real
-            # pygments theme (Dart-side, zero cost) - dark reads DRACULA,
-            # light keeps the default.
-            code_theme=(
-                ft.MarkdownCodeTheme.DRACULA
-                if theme.is_dark_mode(page)
-                else ft.MarkdownCodeTheme.DEFAULT
-            ),
-            on_tap_link=_on_link_tap,
-            visible=bool(_current_content),
+    # Content: Markdown chunks with alternating native ads mixed inside the
+    # article flow. The single bottom ad moves to a pinned Small slot below.
+    content_column = ft.Column(
+        ref=content_col,
+        controls=(
+            build_content_with_ads(
+                page,
+                _current_content,
+                slot_prefix="reader-inline",
+                on_tap_link=_on_link_tap,
+            )
+            if _current_content and not _is_loading and not _error
+            else []
         ),
-        padding=ft.Padding(
-            tokens.SPACE_LG, tokens.SPACE_SM, tokens.SPACE_LG, tokens.SPACE_LG
-        ),
+        spacing=0,
+        visible=bool(_current_content and not _is_loading and not _error),
     )
 
     body = ft.Column(
-        [
-            loading_indicator,
-            error_box,
-            markdown_view,
-            ft.Container(
-                content=pooled_native_ad("reader-inline", page, NATIVE_MEDIUM),
-                padding=ft.Padding(
-                    tokens.SPACE_LG, 0, tokens.SPACE_LG, tokens.SPACE_LG
-                ),
-            ),
-        ],
+        [loading_indicator, error_box, content_column],
         spacing=0,
         expand=True,
         scroll=ft.ScrollMode.AUTO,
@@ -469,7 +459,13 @@ def build_content_reader(
         controls=[
             ft.Container(
                 content=ft.Column(
-                    [appbar, actions_row, format_bar_container, summary_card, body],
+                    [
+                        appbar,
+                        actions_row,
+                        format_bar_container,
+                        summary_card,
+                        body,
+                    ],
                     spacing=0,
                     expand=True,
                 ),

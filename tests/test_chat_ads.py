@@ -1,9 +1,10 @@
 """Assistant chat ads: the owner's rule, ported from LM Router.
 
-One ad after every AI reply, derived positionally from the transcript (so
-streaming re-renders cannot stack duplicates); the thread never ends on an
-ad; premium and desktop insert nothing; and the chat view carries no
-banner other than the in-transcript ones.
+One ad immediately after every completed AI reply, including the newest,
+derived positionally from the transcript (so streaming re-renders cannot
+stack duplicates); partial streaming replies wait for completion; premium
+and desktop insert nothing; and the chat view carries no banner other than
+the in-transcript ones.
 """
 
 from __future__ import annotations
@@ -116,7 +117,7 @@ def _ads(session) -> list:
     return [c for c in session._list.controls if isinstance(c, ft.Row)]
 
 
-def test_ad_after_every_reply_but_never_the_last(tmp_path, monkeypatch):
+def test_ad_after_every_reply_including_the_newest(tmp_path, monkeypatch):
     monkeypatch.setenv("FLET_APP_STORAGE_DATA", str(tmp_path / "data"))
     ChatSession, Page = _session_stub()
     session = ChatSession(Page())
@@ -124,24 +125,41 @@ def test_ad_after_every_reply_but_never_the_last(tmp_path, monkeypatch):
     session._render()
 
     controls = session._list.controls
-    # u a AD u a AD u a  (the final reply never carries the ad)
-    assert len(_ads(session)) == 2
+    # u a AD u a AD u a AD  (every completed reply earns its ad immediately)
+    assert len(_ads(session)) == 3
     assert isinstance(controls[2], ft.Row)
     assert isinstance(controls[5], ft.Row)
-    assert not isinstance(controls[-1], ft.Row)
+    assert isinstance(controls[-1], ft.Row)
     import flet_ads as fta
 
     assert _ad_template(controls[2]) is fta.NativeAdTemplateType.MEDIUM
     assert _ad_template(controls[5]) is fta.NativeAdTemplateType.SMALL
+    assert _ad_template(controls[-1]) is fta.NativeAdTemplateType.MEDIUM
 
 
-def test_single_exchange_ends_on_the_message(tmp_path, monkeypatch):
+def test_single_exchange_has_an_ad_after_the_reply(tmp_path, monkeypatch):
     monkeypatch.setenv("FLET_APP_STORAGE_DATA", str(tmp_path / "data"))
     ChatSession, Page = _session_stub()
     session = ChatSession(Page())
     session.turns = _chat(1)
     session._render()
-    assert _ads(session) == [], "a one-shot conversation must not end on an ad"
+    assert len(_ads(session)) == 1, "the newest reply gets its ad immediately"
+    assert isinstance(session._list.controls[-1], ft.Row)
+
+
+def test_partial_reply_gets_no_ad_until_it_completes(tmp_path, monkeypatch):
+    monkeypatch.setenv("FLET_APP_STORAGE_DATA", str(tmp_path / "data"))
+    ChatSession, Page = _session_stub()
+    session = ChatSession(Page())
+    session.turns = [
+        {"role": "user", "text": "q"},
+        {"role": "assistant", "text": "streaming", "partial": True},
+    ]
+    session._render()
+    assert _ads(session) == [], "no ad while the AI reply is still streaming"
+    session.turns[-1]["partial"] = False
+    session._render()
+    assert len(_ads(session)) == 1, "ad appears as soon as the reply completes"
 
 
 def test_empty_conversation_has_no_ad(tmp_path, monkeypatch):
@@ -165,9 +183,9 @@ def test_failed_reply_still_counts_and_banners_follow_the_rule(tmp_path, monkeyp
     ]
     session._render()
     controls = session._list.controls
-    # The failed reply is mid-thread, so it earns its ad; the newest does not.
+    # Every completed reply, failed or successful, earns its ad immediately.
     assert isinstance(controls[2], ft.Row)
-    assert len(_ads(session)) == 1
+    assert len(_ads(session)) == 2
 
 
 def test_premium_gets_no_ad_rows(tmp_path, monkeypatch):
@@ -224,4 +242,4 @@ def test_chat_view_has_no_other_banner(tmp_path, monkeypatch):
     assert len(column.controls) == 3, "a banner sibling crept into the view"
     # and the transcript banners are the only ad controls anywhere
     assert isinstance(column.controls[1].content, ft.ListView)
-    assert len(_ads(session)) == 1  # 2 pairs: only the first reply's ad
+    assert len(_ads(session)) == 2  # 2 pairs: both replies carry their ad

@@ -12,7 +12,11 @@ from components.app_header import AppHeader
 from contexts.app_state_ctx import AppStateCtx
 from contexts.controller_ctx import ControllerMethodsCtx
 from core import theme, tokens
-from components.native_ad import NATIVE_SMALL, pooled_native_ad
+from components.native_ad import (
+    NATIVE_SMALL,
+    insert_periodic_ads,
+    pooled_native_ad,
+)
 from core.theme import AppColors
 from core.snack import show_snack
 
@@ -199,6 +203,11 @@ def HistoryScreen() -> Control:
                 )
             )
 
+        # With entries, mix ads inside the list every 5 rows (Proot's
+        # AD_EVERY_ROWS cadence), alternating Medium -> Small; no pinned ad.
+        items = insert_periodic_ads(
+            items, slot_prefix="history", every=5, page=flet_context.page
+        )
         history_list = ft.Column(
             controls=items, spacing=8, scroll=ft.ScrollMode.AUTO, expand=True
         )
@@ -271,17 +280,24 @@ def HistoryScreen() -> Control:
                     padding=ft.Padding(tokens.SPACE_MD, 0, tokens.SPACE_MD, 0),
                     expand=True,
                 ),
-                # Pinned bottom slot (cannot scroll past): Small native ad.
-                ft.Container(
-                    content=pooled_native_ad(
-                        "history-pinned", flet_context.page, NATIVE_SMALL
-                    ),
-                    padding=ft.Padding(
-                        tokens.SPACE_MD,
-                        tokens.SPACE_XS,
-                        tokens.SPACE_MD,
-                        tokens.SPACE_SM,
-                    ),
+                # Pinned bottom slot only when there is no history to mix
+                # ads into; list screens use in-flow slots instead.
+                *(
+                    [
+                        ft.Container(
+                            content=pooled_native_ad(
+                                "history-pinned", flet_context.page, NATIVE_SMALL
+                            ),
+                            padding=ft.Padding(
+                                tokens.SPACE_MD,
+                                tokens.SPACE_XS,
+                                tokens.SPACE_MD,
+                                tokens.SPACE_SM,
+                            ),
+                        )
+                    ]
+                    if not history
+                    else []
                 ),
             ],
             spacing=0,

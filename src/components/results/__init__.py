@@ -1,6 +1,5 @@
 from components.results.cards import (
     CARD_BUILDERS,
-    _extract_card,
     _text_card,
 )
 from components.results.cards_media import (
@@ -23,7 +22,6 @@ __all__ = [
     "CARD_BUILDERS",
     "_books_card",
     "_download_media",
-    "_extract_card",
     "_human_bytes",
     "_image_card",
     "_news_card",

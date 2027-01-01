@@ -154,6 +154,8 @@ def SettingsScreen() -> Control:
     sections = ft.Column(
         [
             build_theme_section(page, _current_theme(), _change_theme),
+            # Owner: one Small ad immediately after the appearance section.
+            pooled_native_ad("settings-appearance", page, NATIVE_SMALL),
             build_ai_section(page, controller.save_async, narrow=narrow),
             # Owner: exactly three native ad slots in Settings - after
             # Assistant (before Premium), after search results (before search

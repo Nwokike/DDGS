@@ -45,9 +45,9 @@ _KIND_ICONS = {
 # 900 characters used to hide the reasoning the user asked to see.
 _THROUGHT_CAP = 8000
 
-# Owner rule: one ad after every AI reply, and the
-# thread never ends on an ad (the newest reply earns its banner once the
-# next message exists). Tunable here, positionally derived in _render.
+# Owner rule: one ad immediately after every completed AI reply, including
+# the newest, so it is on screen as soon as the reply finishes. Positionally
+# derived in _render; a streaming partial reply waits for completion.
 BANNER_AD_EVERY_N_REPLIES = 1
 
 
@@ -1706,15 +1706,17 @@ class ChatSession:
                 else self._render_assistant(turn, idx)
             )
             if turn.get("role") != "user":
+                # Ad after every completed AI reply, including the newest
+                # one: it must be on screen immediately when the reply ends,
+                # not wait for the next user message. A streaming partial
+                # reply is skipped until text_final/stopped/error marks it
+                # complete.
+                if turn.get("partial"):
+                    continue
                 assistant_replies += 1
-                # Ad after every AI reply, never as the last row (owner
-                # rule): the thread must end on a message, so
-                # the newest reply gets its banner with the next turn.
-                # Positional, so streaming re-reenders regenerate the
+                # Positional, so streaming re-renders regenerate the
                 # identical layout instead of stacking duplicates.
-                if assistant_replies % BANNER_AD_EVERY_N_REPLIES == 0 and idx + 1 < len(
-                    self.turns
-                ):
+                if assistant_replies % BANNER_AD_EVERY_N_REPLIES == 0:
                     ad = self._pooled_ad(assistant_replies - 1)
                     if ad is not None:
                         controls.append(ad)

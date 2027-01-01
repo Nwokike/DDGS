@@ -63,8 +63,6 @@
 | 🎩 **Linux (Fedora/RHEL)** | [![Linux RPM](https://img.shields.io/badge/Download_Linux_RPM-E91E63?style=flat-square&logo=redhat&logoColor=white)](https://github.com/Nwokike/DDGS/releases/latest/download/DDGS.rpm) | Fedora, openSUSE, RHEL, CentOS |
 | 📦 **Linux (Universal)** | [![Linux TAR.GZ](https://img.shields.io/badge/Download_Linux_TAR.GZ-9C27B0?style=flat-square&logo=linux&logoColor=white)](https://github.com/Nwokike/DDGS/releases/latest/download/DDGS.tar.gz) | Portable archive for any distro |
 
-Windows builds are packaged with Inno Setup following Flet's recommended flow. The portable binaries, setup and uninstaller are code-signed only when the `WINDOWS_CERTIFICATE_BASE64` and `WINDOWS_CERTIFICATE_PASSWORD` secrets are configured. Flet does not sign Windows builds and there is no built-in MSI; an unsigned setup triggers Microsoft Defender SmartScreen warnings until a trusted code-signing certificate is used.
-
 #### Android builds (GitHub edition): per-architecture APKs
 
 | Variant | Download | Notes |
@@ -182,7 +180,7 @@ DDGS is a metasearch and content-extraction tool for public search engines and p
 ```bash
 uv sync --frozen     # install exactly what uv.lock pins (includes dev tools)
 uv run ruff check src tests
-uv run pytest -q     # 412 tests
+uv run pytest -q     # 426 tests
 uv run flet run      # desktop app
 ```
 

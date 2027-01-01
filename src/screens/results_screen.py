@@ -11,12 +11,7 @@ import flet as ft
 from flet import Control
 
 from components.app_header import _build_version_chip
-from components.native_ad import (
-    NATIVE_MEDIUM,
-    NATIVE_SMALL,
-    insert_periodic_ads,
-    pooled_native_ad,
-)
+from components.native_ad import insert_periodic_ads
 from components.results.empty_states import (
     build_empty_results_box,
     build_error_box,
@@ -95,6 +90,13 @@ def ResultsScreen() -> Control:
 
     is_video_rate_limit = (search_type == "videos") and progress.is_rate_limited
 
+    if search_type == "extract":
+        # Extract is its own full-page surface, just like the Reader: no
+        # results app bar, no card wrapper and no ad below the content.
+        from screens.extract_screen import build_extract_page
+
+        return build_extract_page(page, progress, extract_result, controller)
+
     def _on_retry(q: str, st: str | None = None):
         _get_page().run_task(controller.start_search, q, st or search_type)
 
@@ -157,20 +159,6 @@ def ResultsScreen() -> Control:
     # ── Results content ──
     if is_video_rate_limit:
         results_content = build_video_rate_limit_box(query, _on_retry)
-    elif search_type == "extract":
-        # Import extract card from old views/ during migration
-        from components.results.cards import _extract_card
-
-        # The in-flow ad sits outside the glass card, aligned with the
-        # results padding; the pinned bottom slot stays Small.
-        results_content = ft.Column(
-            [
-                _extract_card(extract_result, page),
-                pooled_native_ad("extract-inline", page, NATIVE_MEDIUM),
-            ],
-            spacing=tokens.SPACE_SM,
-            expand=True,
-        )
     elif results:
         # Import card builders from old views/ during migration
         from components.results.cards import CARD_BUILDERS, _text_card
@@ -179,6 +167,21 @@ def ResultsScreen() -> Control:
 
         if search_type == "images":
             cards = [builder(r, i, page) for i, r in enumerate(results)]
+            # Keep the wrapped image grid but insert one ad after every 4
+            # images, alternating Medium/Small exactly like video results.
+            groups = [
+                ft.Row(
+                    cards[i : i + 4],
+                    wrap=True,
+                    spacing=10,
+                    run_spacing=10,
+                    alignment=ft.MainAxisAlignment.START,
+                )
+                for i in range(0, len(cards), 4)
+            ]
+            blocks = insert_periodic_ads(
+                groups, slot_prefix="images", every=1, page=page
+            )
             results_content = ft.Column(
                 [
                     ft.Text(
@@ -188,13 +191,7 @@ def ResultsScreen() -> Control:
                         weight=ft.FontWeight.W_500,
                         font_family="Outfit",
                     ),
-                    ft.Row(
-                        cards,
-                        wrap=True,
-                        spacing=10,
-                        run_spacing=10,
-                        alignment=ft.MainAxisAlignment.START,
-                    ),
+                    *blocks,
                     _load_more_button(page, controller),
                 ],
                 spacing=tokens.SPACE_SM,
@@ -275,16 +272,6 @@ def ResultsScreen() -> Control:
                     ),
                 ),
                 results_container,
-                # Pinned bottom slot (cannot scroll past): Small native ad.
-                ft.Container(
-                    content=pooled_native_ad("results-pinned", page, NATIVE_SMALL),
-                    padding=ft.Padding(
-                        tokens.SPACE_MD,
-                        tokens.SPACE_XS,
-                        tokens.SPACE_MD,
-                        tokens.SPACE_SM,
-                    ),
-                ),
             ],
             spacing=0,
             expand=True,

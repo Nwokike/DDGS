@@ -4,6 +4,25 @@ current app version (components.settings.version._APP_VERSION) in sync
 when bumping (guarded by tests)."""
 
 CHANGELOG: dict[str, str] = {
+    "2.3.1": (
+        "- Ad placements refined: Settings now has a Small ad right after "
+        "Display Theme; Reader and Extract are full-page surfaces with "
+        "alternating ads mixed inside the article content and no pinned ad; "
+        "Results has no pinned ad; History shows the pinned Small only while "
+        "empty and otherwise mixes an ad after every 5 entries; image results "
+        "now interleave an ad after every 4 images, alternating with video "
+        "results\n"
+        "- Assistant chat now shows its ad immediately after every completed "
+        "AI reply, including the newest one, instead of waiting for the next "
+        "message; streaming replies still wait for completion\n"
+        "- Extract is no longer a small card: it fills the page like Reader "
+        "with its own header, actions, format chips, inline mixed ads and "
+        "the same open/reader/save behavior\n"
+        "- Onboarding rebuilt in the house 3-slide style with brand, steps and "
+        "privacy slides, tappable animated dots, responsive layout, Back and "
+        "Skip controls and clickable Privacy Policy / Terms links; the "
+        "checkbox gate is gone"
+    ),
     "2.3.0": (
         "- Ads are now native templates styled into the app instead of boxed "
         "banners: pinned bottom slots stay small, scrollable slots alternate "
