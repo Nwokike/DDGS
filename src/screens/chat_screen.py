@@ -1654,7 +1654,7 @@ class ChatSession:
         """One native ad per transcript slot, reused across renders.
 
         emit() re-renders up to 5x per second while streaming; building a
-        fresh BannerAd every time would churn the native ad view per token.
+        fresh NativeAd every time would churn the native ad view per token.
         The pool is keyed by reply position so a slot keeps the same
         control identity across renders (banners derive positionally
         instead of pushing on stream events).

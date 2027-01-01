@@ -9,11 +9,11 @@ on:
       build_version:
         description: "Build version"
         required: true
-        default: "2.2.2"
+        default: "2.3.0"
       build_number:
         description: "Build number"
         required: true
-        default: "12"
+        default: "13"
 
 permissions:
   contents: write
@@ -21,11 +21,11 @@ permissions:
 env:
   PYTHONUTF8: "1"
   FLET_CLI_NO_RICH_OUTPUT: "1"
-  # uv's interpreter pin must track pyproject's requires-python (>=3.15):
+  # uv's interpreter pin must track pyproject's requires-python (>=3.14):
   # a stale 3.12 here overrides setup-python and kills uv sync --frozen.
   UV_PYTHON: "3.14"
-  BUILD_VERSION: ${{ inputs.build_version || '2.2.2' }}
-  BUILD_NUMBER: ${{ inputs.build_number || '12' }}
+  BUILD_VERSION: ${{ inputs.build_version || '2.3.0' }}
+  BUILD_NUMBER: ${{ inputs.build_number || '13' }}
 
 jobs:
   # ─── 0. Quality gate: nothing builds or publishes until this passes ────

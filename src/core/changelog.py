@@ -4,6 +4,27 @@ current app version (components.settings.version._APP_VERSION) in sync
 when bumping (guarded by tests)."""
 
 CHANGELOG: dict[str, str] = {
+    "2.3.0": (
+        "- Ads are now native templates styled into the app instead of boxed "
+        "banners: pinned bottom slots stay small, scrollable slots alternate "
+        "medium and small, and no glass wrapper sits around an ad\n"
+        "- A real Rewarded ad powers the wallet top-up: 2 credits are granted "
+        "only when the reward is earned, and closing early or hitting an error "
+        "grants nothing; interstitials use the preloader and every ad waits "
+        "for the UMP consent verdict\n"
+        "- Privacy options now appear in Settings when your region requires "
+        "an ongoing ad consent entry point\n"
+        "- Search follows the live ddgs 9.16.3 sources: Books uses OpenLibrary "
+        "when upstream has no books engine, Videos falls back to YouTube when "
+        "the ddgs engine is unavailable, and an unavailable or empty source "
+        "switches to the other working providers automatically\n"
+        "- Built on Flet 1.2.3 with responsive settings, the keyboard Search "
+        "action that dismisses the mobile keyboard, and typed keyboard "
+        "shortcuts\n"
+        "- Android builds use JDK 21, and Windows builds include an Inno Setup "
+        "installer with optional Flet-recommended code signing for the app "
+        "binaries, setup and uninstaller"
+    ),
     "2.2.2": (
         "- Dependencies refreshed to the latest compatible releases (Flet 1.1.4, "
         "httpx 0.29, and security/tooling updates), with Android package ceilings "
