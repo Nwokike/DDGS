@@ -1,6 +1,8 @@
 """Native ad design contract (owner directive):
 
-* bare NativeAd wrappers - no glass card, border, background or padding box,
+* bare NativeAd controls; card-based screens (Settings, results, Home,
+  History) wrap them in matching glass/section card frames, while Reader,
+  Extract and Assistant chat stay bare because they have no card containers,
 * Medium and Small templates styled from the app theme; no LARGE exists,
 * sticky/pinned slots use Small, everything else alternates Medium -> Small,
 * premium, desktop, web and pre-consent stay zero-size,
@@ -171,12 +173,15 @@ def test_native_ad_gates_premium_desktop_web_and_consent(monkeypatch):
 
 def test_native_pool_reuses_slot_size_and_theme(monkeypatch):
     from components.native_ad import (
+        AD_FRAME_GLASS,
+        AD_FRAME_SECTION,
         NATIVE_MEDIUM,
         NATIVE_SMALL,
         clear_native_ad_pool,
         pooled_native_ad,
     )
     from core.state import state
+    from core.theme import AppColors
 
     a = pooled_native_ad("slot-a", _MobilePage(), NATIVE_MEDIUM)
     b = pooled_native_ad("slot-a", _MobilePage(), NATIVE_MEDIUM)
@@ -188,6 +193,33 @@ def test_native_pool_reuses_slot_size_and_theme(monkeypatch):
 
     light = pooled_native_ad("slot-a", _LightMobilePage(), NATIVE_MEDIUM)
     assert light is not a, "theme is part of the pool key"
+
+    glass = pooled_native_ad(
+        "slot-a", _MobilePage(), NATIVE_MEDIUM, frame=AD_FRAME_GLASS
+    )
+    assert glass is not a, "frame is part of the pool key"
+    assert isinstance(glass, ft.Container)
+    assert glass.bgcolor == "white,0.05"
+    assert glass.border is not None
+    assert glass.border_radius > 0
+    assert _native(glass).template_style.bgcolor == ft.Colors.TRANSPARENT
+
+    section = pooled_native_ad(
+        "slot-a", _MobilePage(), NATIVE_MEDIUM, frame=AD_FRAME_SECTION
+    )
+    assert isinstance(section, ft.Container)
+    assert section.bgcolor == AppColors.DARK_SURFACE
+    assert section.border is not None
+    assert _native(section).template_style.bgcolor == ft.Colors.TRANSPARENT
+
+    light_section = pooled_native_ad(
+        "slot-a", _LightMobilePage(), NATIVE_MEDIUM, frame=AD_FRAME_SECTION
+    )
+    assert light_section.bgcolor == AppColors.LIGHT_SURFACE
+
+    # Bare remains the default (Reader / Extract / chat).
+    assert isinstance(a, ft.Row)
+    assert not isinstance(a, ft.Container)
 
     monkeypatch.setattr(state, "can_request_ads", False)
     assert (pooled_native_ad("slot-a", _MobilePage()).width) == 0

@@ -30,7 +30,12 @@ from core.constants import (
     VIDEO_LICENSE_OPTIONS,
     VIDEO_RESOLUTION_OPTIONS,
 )
-from components.native_ad import NATIVE_MEDIUM, NATIVE_SMALL, pooled_native_ad
+from components.native_ad import (
+    AD_FRAME_GLASS,
+    NATIVE_MEDIUM,
+    NATIVE_SMALL,
+    pooled_native_ad,
+)
 from core.theme import AppColors
 from core.utils import logger
 
@@ -746,7 +751,9 @@ def HomeScreen() -> Control:
             # In-scroll native ad (after category chips): first of the
             # alternating Medium -> Small sequence, aligned with the cards.
             ft.Container(
-                content=pooled_native_ad("home-1", _get_page(), NATIVE_MEDIUM),
+                content=pooled_native_ad(
+                    "home-1", _get_page(), NATIVE_MEDIUM, frame=AD_FRAME_GLASS
+                ),
                 padding=ft.Padding(
                     tokens.SPACE_LG, tokens.SPACE_SM, tokens.SPACE_LG, 0
                 ),
@@ -794,7 +801,9 @@ def HomeScreen() -> Control:
             ),
             # In-scroll native ad (after features): alternates to Small.
             ft.Container(
-                content=pooled_native_ad("home-2", _get_page(), NATIVE_SMALL),
+                content=pooled_native_ad(
+                    "home-2", _get_page(), NATIVE_SMALL, frame=AD_FRAME_GLASS
+                ),
                 padding=ft.Padding(
                     tokens.SPACE_LG, 0, tokens.SPACE_LG, tokens.SPACE_SM
                 ),

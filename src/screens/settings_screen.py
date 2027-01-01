@@ -11,7 +11,12 @@ import flet as ft
 from flet import Control
 
 from components.app_header import AppHeader
-from components.native_ad import NATIVE_MEDIUM, NATIVE_SMALL, pooled_native_ad
+from components.native_ad import (
+    AD_FRAME_SECTION,
+    NATIVE_MEDIUM,
+    NATIVE_SMALL,
+    pooled_native_ad,
+)
 from contexts.controller_ctx import ControllerMethodsCtx
 from core import theme
 from core.state import state
@@ -155,12 +160,16 @@ def SettingsScreen() -> Control:
         [
             build_theme_section(page, _current_theme(), _change_theme),
             # Owner: one Small ad immediately after the appearance section.
-            pooled_native_ad("settings-appearance", page, NATIVE_SMALL),
+            pooled_native_ad(
+                "settings-appearance", page, NATIVE_SMALL, frame=AD_FRAME_SECTION
+            ),
             build_ai_section(page, controller.save_async, narrow=narrow),
             # Owner: exactly three native ad slots in Settings - after
             # Assistant (before Premium), after search results (before search
             # source), and before About. Sizes alternate Medium, Small, Medium.
-            pooled_native_ad("settings-1", page, NATIVE_MEDIUM),
+            pooled_native_ad(
+                "settings-1", page, NATIVE_MEDIUM, frame=AD_FRAME_SECTION
+            ),
             # The Play AAB has no premium card at all (KTV Player rule):
             # no purchase surface, nothing to declare, ads stay on. The
             # gate is the stamped channel, decided at build time.
@@ -174,7 +183,9 @@ def SettingsScreen() -> Control:
                 controller.save_async,
                 _set_safe_search,
             ),
-            pooled_native_ad("settings-2", page, NATIVE_SMALL),
+            pooled_native_ad(
+                "settings-2", page, NATIVE_SMALL, frame=AD_FRAME_SECTION
+            ),
             build_backends_section(page, controller.save_async),
             build_extraction_section(page, controller.save_async),
             build_downloads_section(page, controller.save_async),
@@ -182,7 +193,9 @@ def SettingsScreen() -> Control:
             build_performance_section(page, controller.save_async),
             build_logs_section(page),
             build_storage_section(page, _show_clear_dialog),
-            pooled_native_ad("settings-3", page, NATIVE_MEDIUM),
+            pooled_native_ad(
+                "settings-3", page, NATIVE_MEDIUM, frame=AD_FRAME_SECTION
+            ),
             build_about_section(
                 page,
                 "https://kiri.ng/privacy",

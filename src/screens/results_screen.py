@@ -11,7 +11,7 @@ import flet as ft
 from flet import Control
 
 from components.app_header import _build_version_chip
-from components.native_ad import insert_periodic_ads
+from components.native_ad import AD_FRAME_GLASS, insert_periodic_ads
 from components.results.empty_states import (
     build_empty_results_box,
     build_error_box,
@@ -180,7 +180,11 @@ def ResultsScreen() -> Control:
                 for i in range(0, len(cards), 4)
             ]
             blocks = insert_periodic_ads(
-                groups, slot_prefix="images", every=1, page=page
+                groups,
+                slot_prefix="images",
+                every=1,
+                page=page,
+                frame=AD_FRAME_GLASS,
             )
             results_content = ft.Column(
                 [
@@ -203,7 +207,11 @@ def ResultsScreen() -> Control:
 
             cards = [builder(r, idx, page) for idx, r in enumerate(results)]
             cards = insert_periodic_ads(
-                cards, slot_prefix="results", every=4, page=page
+                cards,
+                slot_prefix="results",
+                every=4,
+                page=page,
+                frame=AD_FRAME_GLASS,
             )
             results_content = ft.Column(
                 [

@@ -13,6 +13,7 @@ from contexts.app_state_ctx import AppStateCtx
 from contexts.controller_ctx import ControllerMethodsCtx
 from core import theme, tokens
 from components.native_ad import (
+    AD_FRAME_GLASS,
     NATIVE_SMALL,
     insert_periodic_ads,
     pooled_native_ad,
@@ -206,7 +207,11 @@ def HistoryScreen() -> Control:
         # With entries, mix ads inside the list every 5 rows (Proot's
         # AD_EVERY_ROWS cadence), alternating Medium -> Small; no pinned ad.
         items = insert_periodic_ads(
-            items, slot_prefix="history", every=5, page=flet_context.page
+            items,
+            slot_prefix="history",
+            every=5,
+            page=flet_context.page,
+            frame=AD_FRAME_GLASS,
         )
         history_list = ft.Column(
             controls=items, spacing=8, scroll=ft.ScrollMode.AUTO, expand=True

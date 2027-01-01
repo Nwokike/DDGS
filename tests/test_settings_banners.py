@@ -8,9 +8,14 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1] / "src"
+
+
+def _calls(body: str) -> list[str]:
+    return re.findall(r"pooled_native_ad\((.*?)\),", body, re.DOTALL)
 
 
 def test_settings_has_exactly_four_native_ads_in_owner_order():
@@ -19,19 +24,20 @@ def test_settings_has_exactly_four_native_ads_in_owner_order():
     assert body.count("pooled_native_ad(") == 4, (
         "Settings must carry exactly four native ad slots (owner directive)"
     )
+    assert body.count("frame=AD_FRAME_SECTION") == 4
 
     pos = 0
     for marker in (
         "build_theme_section(",
-        'pooled_native_ad("settings-appearance"',
+        "settings-appearance",
         "build_ai_section(",
-        'pooled_native_ad("settings-1"',
+        "settings-1",
         "build_premium_section(",
         "build_search_rules_section(",
-        'pooled_native_ad("settings-2"',
+        "settings-2",
         "build_backends_section(",
         "build_storage_section(",
-        'pooled_native_ad("settings-3"',
+        "settings-3",
         "build_about_section(",
     ):
         idx = body.index(marker, pos)
@@ -40,9 +46,15 @@ def test_settings_has_exactly_four_native_ads_in_owner_order():
 
 def test_settings_ad_sizes_are_appearance_small_then_medium_small_medium():
     body = (SRC / "screens" / "settings_screen.py").read_text(encoding="utf-8")
-    assert (
-        'pooled_native_ad("settings-appearance", page, NATIVE_SMALL)' in body
+    calls = _calls(body)
+    assert len(calls) == 4
+    expected = (
+        ("settings-appearance", "NATIVE_SMALL"),
+        ("settings-1", "NATIVE_MEDIUM"),
+        ("settings-2", "NATIVE_SMALL"),
+        ("settings-3", "NATIVE_MEDIUM"),
     )
-    assert 'pooled_native_ad("settings-1", page, NATIVE_MEDIUM)' in body
-    assert 'pooled_native_ad("settings-2", page, NATIVE_SMALL)' in body
-    assert 'pooled_native_ad("settings-3", page, NATIVE_MEDIUM)' in body
+    for call, (slot, size) in zip(calls, expected, strict=True):
+        assert f'"{slot}"' in call
+        assert size in call
+        assert "frame=AD_FRAME_SECTION" in call

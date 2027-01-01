@@ -420,7 +420,8 @@ def build_content_reader(
     )
 
     # Content: Markdown chunks with alternating native ads mixed inside the
-    # article flow. The single bottom ad moves to a pinned Small slot below.
+    # article flow; no pinned or bottom ad, because this page has no glass
+    # cards and the in-flow slots are its only ad surface.
     content_column = ft.Column(
         ref=content_col,
         controls=(
